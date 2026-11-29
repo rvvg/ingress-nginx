@@ -70,8 +70,9 @@ Template ([`rootfs/etc/nginx/template/nginx.tmpl`](rootfs/etc/nginx/template/ngi
   annotation, all Ingresses were traced. Now only the annotated ones are
   ([#10966](https://github.com/kubernetes/ingress-nginx/issues/10966)).
 - A `permanent-redirect` or `temporal-redirect` URL that contains `$uri`, `$document_uri` or a regex capture is preceded by
-  `if ($uri ~ "[\x0d\x0a]") { return 400; }`, because NGINX copies a percent-decoded CR or LF from the path into the
-  `Location` header.
+  `if ($redirect_uri_has_crlf) { return 400; }`, because NGINX copies a percent-decoded CR or LF from the path into the
+  `Location` header. The variable comes from a `map $uri` at the `http` level: a regex in the `if` itself would reset
+  the captures of the location regex.
 
 Annotations ([`internal/ingress/annotations/redirect/redirect.go`](internal/ingress/annotations/redirect/redirect.go)):
 
@@ -80,9 +81,12 @@ Annotations ([`internal/ingress/annotations/redirect/redirect.go`](internal/ingr
   [#11175](https://github.com/kubernetes/ingress-nginx/issues/11175),
   [#10734](https://github.com/kubernetes/ingress-nginx/issues/10734)). Upstream rejected these values. Unknown variables
   are rejected because they would fail `nginx -t`. See the
-  [annotation docs](docs/user-guide/nginx-configuration/annotations.md#temporal-redirect-code).
+  [annotation docs](docs/user-guide/nginx-configuration/annotations.md#temporal-redirect-code). Older controllers
+  (upstream and earlier releases of this build) reject an Ingress with such a value as a whole, so do not use these
+  values until every pod runs this version, and remove them before a rollback.
 - `temporal-redirect` checks only that the URL starts with an `http` scheme or `$scheme://`. Upstream parsed the whole
-  URL with Go's `url.Parse`.
+  URL with Go's `url.Parse`. As in upstream, a `temporal-redirect` that fails this check is ignored and the location
+  proxies to the backend.
 
 Ingress handling ([`internal/ingress/controller/store/store.go`](internal/ingress/controller/store/store.go)):
 
@@ -91,9 +95,14 @@ Ingress handling ([`internal/ingress/controller/store/store.go`](internal/ingres
   informers had delivered the list, so the pod could report ready with part of the Ingresses missing and answer `404`
   ([#12206](https://github.com/kubernetes/ingress-nginx/issues/12206),
   [#8449](https://github.com/kubernetes/ingress-nginx/issues/8449)). On clusters with many objects, startup takes as
-  long as processing them.
-- An Ingress ignored because of an invalid or too risky annotation gets a `Warning` event with reason
-  `AnnotationValidationFailed`. Upstream only logged it ([#12873](https://github.com/kubernetes/ingress-nginx/issues/12873)).
+  long as processing them, and NGINX starts only afterwards, so `/healthz` fails until then. The log lines
+  "Event handlers processed the initial list" and "Ingress event handler processed the initial list" show how long it
+  took. If it approaches the liveness probe budget (about a minute with the chart defaults), enable
+  `controller.startupProbe` or raise the liveness probe thresholds.
+- An Ingress ignored because of an invalid or too risky annotation, or an annotation value with a word from
+  `annotation-value-word-blocklist`, gets a `Warning` event with reason `AnnotationValidationFailed`. Upstream only logged
+  it ([#12873](https://github.com/kubernetes/ingress-nginx/issues/12873)). The message of the "risky annotation" error
+  now ends with the cause, for example the rejected value.
   Like the existing `AnnotationParsingFailed` event, it is emitted on every sync of the Ingress, which the Kubernetes
   event recorder aggregates. `--disable-sync-events` disables it.
 - The warning "Aliases already configured" is logged only for Ingresses with the `server-alias` annotation, and the
@@ -114,12 +123,21 @@ Ingress status ([`internal/ingress/status/status.go`](internal/ingress/status/st
   `helm.sh/chart` and `app.kubernetes.io/version`, which change on every chart upgrade, so during an upgrade the leader
   did not see the new pods and cleared the address from every Ingress
   ([#10475](https://github.com/kubernetes/ingress-nginx/issues/10475),
-  [#11087](https://github.com/kubernetes/ingress-nginx/issues/11087)). These two labels are now ignored as well. Pods
-  that are being deleted or have stopped no longer count as other pods, and if the pods cannot be listed, the status is
-  kept. The pods being replaced run the old code and read the flag at startup, so to keep the addresses during the
-  upgrade onto this version, first run `helm upgrade` with the current chart version and
-  `--set-string controller.extraArgs.update-status-on-shutdown=false` (this rollout changes only the arguments, which
-  the old code handles correctly), then upgrade to this version, and drop the argument afterwards if you want.
+  [#11087](https://github.com/kubernetes/ingress-nginx/issues/11087)). These two labels are now ignored as well. The
+  leader itself, pods that are being deleted and pods in phase `Succeeded` or `Failed` no longer count as other pods;
+  pods that are `Pending` or not ready still count, so the status is kept while such a pod exists. If the pods cannot be
+  listed (for example, without RBAC permission to list pods), the status is kept as well and an error is logged.
+- Upgrading onto this version: the pods being replaced run the old code, which reads `--update-status-on-shutdown` at
+  startup. To keep the addresses during this upgrade:
+  1. Run `helm upgrade` with the chart version and image that are installed now (for example
+     `--reuse-values --version <installed chart version>`) and
+     `--set-string controller.extraArgs.update-status-on-shutdown=false`, and wait for the rollout to finish. This
+     rollout changes only the pod template hash, which the old code already ignores. Coming from upstream v1.15.1 on
+     Kubernetes 1.35 or later with pods in several zones, the old code can still clear the status in this step (see the
+     previous item). The new leader publishes the addresses again within `--status-update-interval` (60s by default).
+  2. Upgrade to this version, keeping the argument.
+  3. Optionally remove the argument. From then on the fixed code handles the rollouts. With the argument kept, the
+     status is not cleared even when the controller is scaled to zero or uninstalled.
 
 NGINX 1.27.1 → 1.31.10 changes that can affect traffic (full list: [CHANGES](https://nginx.org/en/CHANGES)):
 
