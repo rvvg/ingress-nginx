@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/stretchr/testify/assert"
@@ -31,7 +32,25 @@ import (
 	"k8s.io/ingress-nginx/test/e2e/framework"
 )
 
-const testdataURL = "https://github.com/maxmind/MaxMind-DB/blob/5a0be1c0320490b8e4379dbd5295a18a648ff156/test-data/GeoLite2-Country-Test.mmdb?raw=true"
+const testdataURL = "https://raw.githubusercontent.com/maxmind/MaxMind-DB/5a0be1c0320490b8e4379dbd5295a18a648ff156/test-data/GeoLite2-Country-Test.mmdb"
+
+// downloadGeoIP2TestDB downloads the test database into the controller pod. The download from GitHub fails now and
+// then, so it is retried, and every failure is logged.
+func downloadGeoIP2TestDB(f *framework.Framework, filename string) error {
+	cmd := fmt.Sprintf(`sh -c "mkdir -p '%s' && wget -O '%s' '%s' 2>&1"`, filepath.Dir(filename), filename, testdataURL)
+	var err error
+	for attempt := 1; attempt <= 5; attempt++ {
+		var out string
+		out, err = f.ExecIngressPod(cmd)
+		if err == nil {
+			framework.Logf(out)
+			return nil
+		}
+		framework.Logf("downloading the test geoip2 db, attempt %d: %v", attempt, err)
+		time.Sleep(5 * time.Second)
+	}
+	return err
+}
 
 var _ = framework.DescribeSetting("Geoip2", func() {
 	f := framework.NewDefaultFramework("geoip2")
@@ -55,8 +74,7 @@ var _ = framework.DescribeSetting("Geoip2", func() {
 		assert.Nil(ginkgo.GinkgoT(), err, "updating ingress controller deployment flags")
 
 		filename := fmt.Sprintf("/etc/ingress-controller/geoip/%s.mmdb", edition)
-		exec, err := f.ExecIngressPod(fmt.Sprintf(`sh -c "mkdir -p '%s' && wget -O '%s' '%s' 2>&1"`, filepath.Dir(filename), filename, testdataURL))
-		framework.Logf(exec)
+		err = downloadGeoIP2TestDB(f, filename)
 		assert.Nil(ginkgo.GinkgoT(), err, fmt.Sprintln("error downloading test geoip2 db", filename))
 
 		f.UpdateNginxConfigMapData("use-geoip2", "true")
@@ -132,8 +150,7 @@ var _ = framework.DescribeSetting("Geoip2", func() {
 		assert.Nil(ginkgo.GinkgoT(), err, "updating ingress controller deployment flags")
 
 		filename := fmt.Sprintf("/etc/ingress-controller/geoip/%s.mmdb", edition)
-		exec, err := f.ExecIngressPod(fmt.Sprintf(`sh -c "mkdir -p '%s' && wget -O '%s' '%s' 2>&1"`, filepath.Dir(filename), filename, testdataURL))
-		framework.Logf(exec)
+		err = downloadGeoIP2TestDB(f, filename)
 		assert.Nil(ginkgo.GinkgoT(), err, fmt.Sprintln("error downloading test geoip2 db", filename))
 
 		f.SetNginxConfigMapData(map[string]string{
