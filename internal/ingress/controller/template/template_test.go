@@ -38,6 +38,7 @@ import (
 	"k8s.io/ingress-nginx/internal/ingress/annotations/modsecurity"
 	"k8s.io/ingress-nginx/internal/ingress/annotations/opentelemetry"
 	"k8s.io/ingress-nginx/internal/ingress/annotations/ratelimit"
+	"k8s.io/ingress-nginx/internal/ingress/annotations/redirect"
 	"k8s.io/ingress-nginx/internal/ingress/annotations/rewrite"
 	"k8s.io/ingress-nginx/internal/ingress/controller/config"
 	"k8s.io/ingress-nginx/internal/nginx"
@@ -857,6 +858,52 @@ func TestTemplateRendersEscapedServerAliases(t *testing.T) {
 	}
 	if !strings.Contains(out, `"foo\"bar"`) {
 		t.Fatalf("expected quotes in server-alias to be escaped")
+	}
+}
+
+// A redirect that copies the decoded path into the Location header must reject requests with CR or LF in the path.
+func TestTemplateRendersRedirectCRLFGuard(t *testing.T) {
+	const guard = `if ($redirect_uri_has_crlf) {`
+
+	render := func(url string) string {
+		dat := mustReadTemplateConfig(t)
+		if len(dat.Servers) == 0 || len(dat.Servers[0].Locations) == 0 {
+			t.Fatalf("test/data/config.json must contain at least one server and one location")
+		}
+
+		loc := *dat.Servers[0].Locations[0]
+		loc.Redirect = redirect.Config{URL: url, Code: 301}
+		srv := *dat.Servers[0]
+		srv.Hostname = "redirect.test"
+		srv.Aliases = nil
+		srv.Locations = []*ingress.Location{&loc}
+		dat.Servers = []*ingress.Server{&srv}
+
+		ngxTpl, err := NewTemplate(nginx.TemplatePath)
+		if err != nil {
+			t.Fatalf("invalid NGINX template: %v", err)
+		}
+		rt, err := ngxTpl.Write(&dat)
+		if err != nil {
+			t.Fatalf("invalid NGINX template: %v", err)
+		}
+		return string(rt)
+	}
+
+	out := render("https://example.com/$1$is_args$args")
+	if !strings.Contains(out, "map $uri $redirect_uri_has_crlf {") {
+		t.Fatalf("expected the map that detects CR and LF in the decoded path")
+	}
+	idx := strings.Index(out, guard)
+	if idx < 0 {
+		t.Fatalf("expected the CR/LF guard for a redirect with a regex capture")
+	}
+	if ret := strings.Index(out, "return 301 https://example.com/$1$is_args$args;"); ret < idx {
+		t.Errorf("expected the CR/LF guard before the redirect")
+	}
+
+	if out := render("https://example.com$request_uri"); strings.Contains(out, guard) {
+		t.Errorf("expected no CR/LF guard for a redirect without the decoded path")
 	}
 }
 
@@ -1780,6 +1827,23 @@ func TestBuildOpenTelemetry(t *testing.T) {
 	actual = buildOpentelemetry(cfgOpenTelemetry, []*ingress.Server{})
 	if expected != actual {
 		t.Errorf("Expected '%v' but returned '%v'", expected, actual)
+	}
+
+	// Loaded only for an annotated location: tracing is off for the other locations (#10966).
+	annotatedOnly := []*ingress.Server{{
+		Hostname:  "example.com",
+		Locations: []*ingress.Location{{Path: "/", Opentelemetry: opentelemetry.Config{Enabled: true, Set: true}}},
+	}}
+	expected = "\r\n"
+	expected += "opentelemetry off;\n"
+	actual = buildOpentelemetry(config.Configuration{}, annotatedOnly)
+	if expected != actual {
+		t.Errorf("Expected '%v' but returned '%v'", expected, actual)
+	}
+
+	actual = buildOpentelemetryForLocation(false, false, annotatedOnly[0].Locations[0])
+	if !strings.HasPrefix(actual, "opentelemetry on;") {
+		t.Errorf("Expected the annotated location to turn tracing on, but returned '%v'", actual)
 	}
 }
 

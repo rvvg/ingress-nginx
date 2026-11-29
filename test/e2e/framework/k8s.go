@@ -267,6 +267,12 @@ func getIngressNGINXPod(ns string, kubeClientSet kubernetes.Interface) (*core.Po
 		for i := range l.Items {
 			p := &l.Items[i]
 			if strings.HasPrefix(p.GetName(), "nginx-ingress-controller") {
+				// Right after a rollout the old pod is still running and ready while it shuts down.
+				// Picking it makes later exec calls fail once it has terminated.
+				if p.DeletionTimestamp != nil {
+					continue
+				}
+
 				isRunning, err := podRunningReady(p)
 				if err != nil {
 					continue

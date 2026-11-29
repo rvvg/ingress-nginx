@@ -42,6 +42,7 @@ import (
 
 	"k8s.io/ingress-nginx/internal/ingress/annotations/parser"
 	"k8s.io/ingress-nginx/internal/ingress/annotations/ratelimit"
+	"k8s.io/ingress-nginx/internal/ingress/annotations/redirect"
 	"k8s.io/ingress-nginx/internal/ingress/controller/config"
 	ing_net "k8s.io/ingress-nginx/internal/net"
 	"k8s.io/ingress-nginx/pkg/apis/ingress"
@@ -319,6 +320,7 @@ var funcMap = text_template.FuncMap{
 	"buildAuthSignURL":                   buildAuthSignURL,
 	"buildAuthSignURLLocation":           buildAuthSignURLLocation,
 	"buildOpentelemetry":                 buildOpentelemetry,
+	"redirectUsesDecodedPath":            redirect.UsesDecodedPath,
 	"proxySetHeader":                     proxySetHeader,
 	"enforceRegexModifier":               enforceRegexModifier,
 	"buildCustomErrorDeps":               buildCustomErrorDeps,
@@ -1244,6 +1246,12 @@ func buildOpentelemetry(c, s interface{}) string {
 	buf := bytes.NewBufferString("")
 
 	buf.WriteString("\r\n")
+
+	// The module traces every location unless told otherwise. When it is loaded only for the locations
+	// with the enable-opentelemetry annotation, turn it off for the rest; those locations turn it on again.
+	if !cfg.EnableOpentelemetry {
+		buf.WriteString("opentelemetry off;\n")
+	}
 
 	if cfg.OpentelemetryOperationName != "" {
 		fmt.Fprintf(buf, "opentelemetry_operation_name \"%s\";\n", cfg.OpentelemetryOperationName)

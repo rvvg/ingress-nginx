@@ -239,20 +239,30 @@ func (s *statusSync) runningAddresses() ([]v1.IngressLoadBalancerIngress, error)
 // podSelectorLabels returns the labels of this pod used to select the set of Ingress controller pods.
 // The topology labels are always dropped: since Kubernetes v1.35 the PodTopologyLabels admission plugin copies
 // topology.kubernetes.io/zone and /region from the node to every pod, so they differ between pods of the same set.
-// With withoutRevision the revision labels set by the Deployment and DaemonSet controllers are dropped as well,
-// which also selects the pods of other revisions during a rollout.
+// With withoutRevision the labels that change between revisions are dropped as well, which also selects the pods
+// of other revisions during a rollout: the revision labels set by the Deployment and DaemonSet controllers, and the
+// chart and version labels set by the Helm chart, which change on every chart upgrade.
 func podSelectorLabels(withoutRevision bool) map[string]string {
 	podLabel := make(map[string]string)
 	for k, v := range k8s.IngressPodDetails.Labels {
 		if strings.HasPrefix(k, "topology.kubernetes.io/") {
 			continue
 		}
-		if withoutRevision && (k == "pod-template-hash" || k == "controller-revision-hash" || k == "pod-template-generation") {
+		if withoutRevision && revisionLabels[k] {
 			continue
 		}
 		podLabel[k] = v
 	}
 	return podLabel
+}
+
+// revisionLabels are the pod labels that differ between revisions of the same controller set.
+var revisionLabels = map[string]bool{
+	"pod-template-hash":         true,
+	"controller-revision-hash":  true,
+	"pod-template-generation":   true,
+	"helm.sh/chart":             true,
+	"app.kubernetes.io/version": true,
 }
 
 func (s *statusSync) isRunningMultiplePods() bool {
@@ -265,10 +275,23 @@ func (s *statusSync) isRunningMultiplePods() bool {
 		LabelSelector: labels.SelectorFromSet(podSelectorLabels(true)).String(),
 	})
 	if err != nil {
-		return false
+		// Clearing the status would remove the address from every Ingress, so without the list of pods
+		// assume that another pod keeps running.
+		klog.ErrorS(err, "error listing the Ingress controller pods, assuming that other pods are running")
+		return true
 	}
 
-	return len(pods.Items) > 1
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		// Pods that are being deleted or have stopped will not take over the status.
+		if pod.Name == k8s.IngressPodDetails.Name || pod.DeletionTimestamp != nil ||
+			pod.Status.Phase == apiv1.PodSucceeded || pod.Status.Phase == apiv1.PodFailed {
+			continue
+		}
+		return true
+	}
+
+	return false
 }
 
 // standardizeLoadBalancerIngresses sorts the list of loadbalancer by

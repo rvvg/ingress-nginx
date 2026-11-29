@@ -137,6 +137,11 @@ type Informer struct {
 	Secret        cache.SharedIndexInformer
 	ConfigMap     cache.SharedIndexInformer
 	Namespace     cache.SharedIndexInformer
+
+	// handlersSynced report whether the event handlers registered on the informers other than Ingress have
+	// processed the initial list of objects. ingressHandlerSynced does the same for the Ingress event handler.
+	handlersSynced       []cache.InformerSynced
+	ingressHandlerSynced cache.InformerSynced
 }
 
 // Lister contains object listers (stores).
@@ -191,6 +196,16 @@ func (i *Informer) Run(stopCh chan struct{}) {
 		}
 	}
 
+	// HasSynced of an informer only reports that the initial list has been delivered to the event handlers.
+	// Wait until the handlers have also processed it, so the stores they fill are complete. Like the waits above,
+	// this one has no timeout and returns false only when stopCh is closed.
+	handlersStart := time.Now()
+	if !cache.WaitForCacheSync(stopCh, i.handlersSynced...) {
+		runtime.HandleError(fmt.Errorf("stopped before the event handlers processed the initial list"))
+	} else {
+		klog.InfoS("Event handlers processed the initial list", "duration", time.Since(handlersStart))
+	}
+
 	// in big clusters, deltas can keep arriving even after HasSynced
 	// functions have returned 'true'
 	time.Sleep(1 * time.Second)
@@ -203,6 +218,16 @@ func (i *Informer) Run(stopCh chan struct{}) {
 		i.Ingress.HasSynced,
 	) {
 		runtime.HandleError(fmt.Errorf("timed out waiting for caches to sync"))
+	}
+
+	// The Ingress event handler parses the annotations of every Ingress and adds it to the store used to build the
+	// configuration. Without this wait the initial sync could run with only part of the Ingresses, and the pod
+	// would report ready while answering 404 for the rest.
+	ingressStart := time.Now()
+	if i.ingressHandlerSynced != nil && !cache.WaitForCacheSync(stopCh, i.ingressHandlerSynced) {
+		runtime.HandleError(fmt.Errorf("stopped before the ingress event handler processed the initial list"))
+	} else {
+		klog.InfoS("Ingress event handler processed the initial list", "duration", time.Since(ingressStart))
 	}
 }
 
@@ -857,26 +882,26 @@ func New(
 		},
 	}
 
-	if _, err := store.informers.Ingress.AddEventHandler(ingEventHandler); err != nil {
-		klog.Errorf("Error adding ingress event handler: %v", err)
+	if reg, err := store.informers.Ingress.AddEventHandler(ingEventHandler); err != nil {
+		klog.Errorf("Error adding ingress event handler, the initial sync will not wait for it: %v", err)
+	} else {
+		store.informers.ingressHandlerSynced = reg.HasSynced
+	}
+	addEventHandler := func(informer cache.SharedIndexInformer, handler cache.ResourceEventHandler, name string) {
+		reg, err := informer.AddEventHandler(handler)
+		if err != nil {
+			klog.Errorf("Error adding %s event handler, the initial sync will not wait for it: %v", name, err)
+			return
+		}
+		store.informers.handlersSynced = append(store.informers.handlersSynced, reg.HasSynced)
 	}
 	if !icConfig.IgnoreIngressClass {
-		if _, err := store.informers.IngressClass.AddEventHandler(ingressClassEventHandler); err != nil {
-			klog.Errorf("Error adding ingress class event handler: %v", err)
-		}
+		addEventHandler(store.informers.IngressClass, ingressClassEventHandler, "ingress class")
 	}
-	if _, err := store.informers.EndpointSlice.AddEventHandler(epsEventHandler); err != nil {
-		klog.Errorf("Error adding endpoint slice event handler: %v", err)
-	}
-	if _, err := store.informers.Secret.AddEventHandler(secrEventHandler); err != nil {
-		klog.Errorf("Error adding secret event handler: %v", err)
-	}
-	if _, err := store.informers.ConfigMap.AddEventHandler(cmEventHandler); err != nil {
-		klog.Errorf("Error adding configmap event handler: %v", err)
-	}
-	if _, err := store.informers.Service.AddEventHandler(serviceHandler); err != nil {
-		klog.Errorf("Error adding service event handler: %v", err)
-	}
+	addEventHandler(store.informers.EndpointSlice, epsEventHandler, "endpoint slice")
+	addEventHandler(store.informers.Secret, secrEventHandler, "secret")
+	addEventHandler(store.informers.ConfigMap, cmEventHandler, "configmap")
+	addEventHandler(store.informers.Service, serviceHandler, "service")
 
 	// do not wait for informers to read the configmap configuration
 	ns, name, err := k8s.ParseNameNS(configmap)
@@ -925,6 +950,7 @@ func (s *k8sStore) syncIngress(ing *networkingv1.Ingress) {
 	if s.backendConfig.AnnotationValueWordBlocklist != "" {
 		if err := checkBadAnnotationValue(copyIng.Annotations, s.backendConfig.AnnotationValueWordBlocklist); err != nil {
 			klog.Warningf("skipping ingress %s: %s", key, err)
+			s.recorder.Eventf(ing, corev1.EventTypeWarning, "AnnotationValidationFailed", "Ingress ignored because of an invalid annotation: %v", err)
 			return
 		}
 	}
@@ -948,7 +974,10 @@ func (s *k8sStore) syncIngress(ing *networkingv1.Ingress) {
 
 	parsed, err := s.annotations.Extract(ing)
 	if err != nil {
-		klog.Error(err)
+		// The Ingress is left out of the configuration. Report it on the Ingress, as the log line alone
+		// leaves users wondering why their Ingress has no effect.
+		klog.ErrorS(err, "Ignoring ingress because of an invalid annotation", "ingress", klog.KObj(ing))
+		s.recorder.Eventf(ing, corev1.EventTypeWarning, "AnnotationValidationFailed", "Ingress ignored because of an invalid annotation: %v", err)
 		return
 	}
 	if parsed.Denied != nil {

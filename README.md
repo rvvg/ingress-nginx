@@ -2,14 +2,26 @@
 
 This repository is a maintained build of [kubernetes/ingress-nginx](https://github.com/kubernetes/ingress-nginx)
 `controller-v1.15.1` / chart `4.15.1`. The upstream project is retired and archived (see [below](#retiring)).
-This repository is not affiliated with the Kubernetes project.
+This repository is not affiliated with the Kubernetes project. It stays a drop-in replacement for `controller-v1.15.1`.
 
-The controller code is unchanged from upstream except for a template change and an Ingress status fix (see [Behavior changes](#behavior-changes)).
+The controller code differs from upstream only by the bug fixes listed in [Behavior changes](#behavior-changes).
 The NGINX base image is updated to NGINX 1.31.10 (mainline) with the patch set and Lua modules from
 [OpenResty v1.31.9.1](https://github.com/openresty/openresty/tree/v1.31.9.1). As in upstream, the build tracks the
 NGINX mainline version that OpenResty is based on: upstream used 1.21.6, 1.25.x and 1.27.1, all of which were mainline.
 
 ## Versions
+
+The upstream project will not publish another release, so from v1.15.2 on, versions are releases of this repository:
+
+| Change                                                   | Version change                 | Example                    |
+| -------------------------------------------------------- | ------------------------------ | -------------------------- |
+| Bug fixes in the controller code                         | patch version (`1.15.x`)       | `v1.15.2-nginx-1.31.10`    |
+| New NGINX version                                        | `-nginx-<version>` suffix      | `v1.15.2-nginx-1.31.11`    |
+| Rebuild only (Go, dependencies, security fixes)          | `-rN` suffix                   | `v1.15.2-nginx-1.31.10-r1` |
+
+The chart version follows the controller version as in upstream (`4.15.x` for `1.15.x`), with the same suffixes.
+There is no upstream v1.15.2: the changes since `controller-v1.15.1` are listed in [Behavior changes](#behavior-changes)
+and in the [releases](https://github.com/rvvg/ingress-nginx/releases).
 
 Kubernetes 1.36 (v1.36.4) and 1.37 (v1.37.0) are added to the CI matrix on top of the upstream 1.31–1.35: the full
 kind e2e suite (regular and chroot) and the chart tests pass on every version in the range.
@@ -66,6 +78,53 @@ Template ([`rootfs/etc/nginx/template/nginx.tmpl`](rootfs/etc/nginx/template/ngi
 
 - `upstream upstream_balancer` emits `keepalive 0;` when `upstream-keepalive-connections` is `0`. Since NGINX 1.29.7, upstream
   keepalive is enabled by default (`keepalive 32 local`). Without this line, setting the option to `0` would no longer disable it.
+- `opentelemetry off;` is emitted at the `http` level when `enable-opentelemetry` is `false`. The OpenTelemetry module
+  traces every request by default once it is loaded, so with the module enabled only by the `enable-opentelemetry`
+  annotation, all Ingresses were traced. Now only the annotated ones are
+  ([#10966](https://github.com/kubernetes/ingress-nginx/issues/10966)).
+- A `permanent-redirect` or `temporal-redirect` URL that contains `$uri`, `$document_uri` or a regex capture is preceded by
+  `if ($redirect_uri_has_crlf) { return 400; }`, because NGINX copies a percent-decoded CR or LF from the path into the
+  `Location` header. The variable comes from a `map $uri` at the `http` level: a regex in the `if` itself would reset
+  the captures of the location regex. A custom `nginx.tmpl` needs both the `map` and the `if` to get this protection.
+
+Annotations ([`internal/ingress/annotations/redirect/redirect.go`](internal/ingress/annotations/redirect/redirect.go)):
+
+- `permanent-redirect` and `temporal-redirect` accept regex captures, a list of NGINX variables, percent-encoded
+  characters, `#`, `+`, `@` and `!` ([#12709](https://github.com/kubernetes/ingress-nginx/issues/12709),
+  [#11175](https://github.com/kubernetes/ingress-nginx/issues/11175),
+  [#10734](https://github.com/kubernetes/ingress-nginx/issues/10734)). Upstream rejected these values. Unknown variables
+  are rejected because they would fail `nginx -t`. See the
+  [annotation docs](docs/user-guide/nginx-configuration/annotations.md#temporal-redirect-code). Older controllers
+  (upstream and earlier releases of this build) reject an Ingress with such a value as a whole, so do not use these
+  values until every pod runs this version, and remove them before a rollback.
+- `temporal-redirect` checks only that the URL starts with an `http` scheme or `$scheme://`. Upstream parsed the whole
+  URL with Go's `url.Parse`. As in upstream, when a `temporal-redirect` fails this check, the redirect annotations of
+  the Ingress (`temporal-redirect`, `permanent-redirect`, `from-to-www-redirect`, `relative-redirects`) are ignored
+  and the location proxies to the backend.
+
+Ingress handling ([`internal/ingress/controller/store/store.go`](internal/ingress/controller/store/store.go)):
+
+- At startup the controller waits until the event handlers have processed the initial list of Ingresses, Secrets,
+  Services, ConfigMaps, EndpointSlices and IngressClasses before the first sync. Upstream waited only until the
+  informers had delivered the list, so the pod could report ready with part of the Ingresses missing and answer `404`
+  ([#12206](https://github.com/kubernetes/ingress-nginx/issues/12206),
+  [#8449](https://github.com/kubernetes/ingress-nginx/issues/8449)). On clusters with many objects, startup takes as
+  long as processing them, and NGINX starts only afterwards, so `/healthz` fails until then. The log lines
+  "Event handlers processed the initial list" and "Ingress event handler processed the initial list" show how long it
+  took. If it approaches the liveness probe budget (about a minute with the chart defaults), enable
+  `controller.startupProbe` with `periodSeconds` × `failureThreshold` well above the logged duration (the commented
+  example in `values.yaml` allows only about 30 seconds), or raise the liveness probe thresholds.
+- An Ingress ignored because of an invalid or too risky annotation, or an annotation value with a word from
+  `annotation-value-word-blocklist`, gets a `Warning` event with reason `AnnotationValidationFailed`. Upstream only logged
+  it ([#12873](https://github.com/kubernetes/ingress-nginx/issues/12873)). The message of the "risky annotation" error
+  now ends with the cause, for example the rejected value, so the value is also visible to those who can read events
+  in the namespace.
+  Like the existing `AnnotationParsingFailed` event, it is emitted on every sync of the Ingress, which the Kubernetes
+  event recorder aggregates. `--disable-sync-events` disables it.
+- The warning "Aliases already configured" is logged only for Ingresses with the `server-alias` annotation, and the
+  admission webhook logs Ingresses of other classes or namespaces at `--v=2` instead of as warnings
+  ([#9302](https://github.com/kubernetes/ingress-nginx/issues/9302),
+  [#11505](https://github.com/kubernetes/ingress-nginx/issues/11505)).
 
 Ingress status ([`internal/ingress/status/status.go`](internal/ingress/status/status.go)):
 
@@ -75,6 +134,30 @@ Ingress status ([`internal/ingress/status/status.go`](internal/ingress/status/st
   leader's zone matched and the status showed a subset of the addresses (typically only the leader's node with
   `hostNetwork`). The selector now ignores `topology.kubernetes.io/*`. Revision labels are still matched as upstream, so
   during a rollout only pods of the leader's revision are published.
+- On shutdown with `--update-status-on-shutdown` (the default), the leader clears the status only if no other controller
+  pod is left. It looked for other pods by its own labels without the revision labels, but the Helm chart also sets
+  `helm.sh/chart` and `app.kubernetes.io/version`, which change on every chart upgrade, so during an upgrade the leader
+  did not see the new pods and cleared the address from every Ingress
+  ([#10475](https://github.com/kubernetes/ingress-nginx/issues/10475),
+  [#11087](https://github.com/kubernetes/ingress-nginx/issues/11087)). These two labels are now ignored as well. The
+  leader itself, pods that are being deleted and pods in phase `Succeeded` or `Failed` no longer count as other pods;
+  pods that are `Pending` or not ready still count, so the status is kept while such a pod exists, also on scale to zero
+  or uninstall (delete the stuck pod to let the last leader clear it). If the pods cannot be listed (for example,
+  without RBAC permission to list pods), the status is kept as well and an error is logged.
+- Upgrading onto this version: the pods being replaced run the old code, which reads `--update-status-on-shutdown` at
+  startup. To keep the addresses during this upgrade:
+  1. Run `helm upgrade` with the chart version and image that are installed now (for example
+     `--reuse-values --version <installed chart version>`) and
+     `--set-string controller.extraArgs.update-status-on-shutdown=false`, and wait for the rollout to finish. This
+     rollout changes only the pod template hash, which the old code already ignores. Coming from upstream v1.15.1 on
+     Kubernetes 1.35 or later with pods in several zones, the old code can still clear the status in this step (see the
+     previous item), and consumers of the status such as external-dns see the addresses disappear until the new leader
+     publishes them again within `--status-update-interval` (60s by default).
+  2. Upgrade to this version, keeping the argument (pass `--reuse-values` or the argument again).
+  3. Optionally remove the argument. From then on the fixed code handles the rollouts. With the argument kept, the
+     status is not cleared even when the controller is scaled to zero or uninstalled.
+
+  Without Helm, add `--update-status-on-shutdown=false` to the controller arguments for steps 1 and 2 the same way.
 
 NGINX 1.27.1 → 1.31.10 changes that can affect traffic (full list: [CHANGES](https://nginx.org/en/CHANGES)):
 
@@ -258,10 +341,10 @@ Locally (Docker, single architecture):
 
 ```console
 # NGINX base image
-docker build --platform linux/amd64 -t <registry>/nginx:v2.3.1 images/nginx/rootfs
+docker build --platform linux/amd64 -t <registry>/nginx:v2.3.3 images/nginx/rootfs
 
 # Controller on top of it
-make build image image-chroot ARCH=amd64 TAG=<tag> REGISTRY=<registry> BASE_IMAGE=<registry>/nginx:v2.3.1
+make build image image-chroot ARCH=amd64 TAG=<tag> REGISTRY=<registry> BASE_IMAGE=<registry>/nginx:v2.3.3
 ```
 
 CI:
@@ -270,7 +353,8 @@ CI:
   image and the controller in the job and runs the kind e2e suite against Kubernetes 1.31–1.37, including chroot and chart tests.
 - Release: run the `Release (GHCR)` workflow manually from `main` (`gh workflow run release-ghcr.yaml`). It builds on native
   amd64 and arm64 runners and reuses an existing base image tag unless `rebuild-base` is set. It refuses to overwrite an existing
-  controller tag unless `force` is set. Use the `revision` input to publish `-rN` builds without an NGINX version change.
+  controller tag unless `force` is set. Use the `revision` input to publish `-rN` builds without an NGINX version change;
+  for bug fixes in the controller code, bump `appVersion` and `version` in `Chart.yaml` instead (see [Versions](#versions)).
   `chart-only` republishes just the chart (same version) and the release notes for already published images.
 
 Versions are derived from the repository: `images/nginx/TAG` for the base image, and `Chart.yaml` `appVersion` / `version`

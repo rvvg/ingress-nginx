@@ -387,6 +387,13 @@ http {
         {{ end }}
     }
 
+    # The percent-decoded path can contain CR and LF. Redirects that copy it into the Location header reject such
+    # requests. A map is used because a regex in an "if" would reset the captures of the location regex.
+    map $uri $redirect_uri_has_crlf {
+        default         0;
+        "~[\x0d\x0a]"   1;
+    }
+
     # Reverse proxies can detect if a client provides a X-Request-ID header, and pass it on to the backend server.
     # If no such header is provided, it can provide a random value.
     map $http_x_request_id $req_id {
@@ -1418,6 +1425,11 @@ stream {
             {{ end }}
 
             {{ if not (empty $location.Redirect.URL) }}
+            {{ if redirectUsesDecodedPath $location.Redirect.URL }}
+            if ($redirect_uri_has_crlf) {
+                return 400;
+            }
+            {{ end }}
             return {{ $location.Redirect.Code }} {{ $location.Redirect.URL }};
             {{ end }}
 

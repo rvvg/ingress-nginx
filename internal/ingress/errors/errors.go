@@ -138,9 +138,9 @@ func IsValidationError(e error) bool {
 }
 
 // NewRiskyAnnotations returns a new LocationDenied error
-func NewRiskyAnnotations(name string) error {
+func NewRiskyAnnotations(name string, cause error) error {
 	return RiskyAnnotationError{
-		Reason: fmt.Errorf("annotation group %s contains risky annotation based on ingress configuration", name),
+		Reason: fmt.Errorf("annotation group %s contains risky annotation based on ingress configuration: %w", name, cause),
 	}
 }
 

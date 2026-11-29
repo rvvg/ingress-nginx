@@ -34,6 +34,9 @@ metadata:
     nginx.ingress.kubernetes.io/enable-opentelemetry: "true"
 ```
 
+With `enable-opentelemetry: "false"` in the ConfigMap, only the Ingresses with the annotation set to `"true"` are
+traced.
+
 We must also set the host to use when uploading traces:
 
 ```yaml
