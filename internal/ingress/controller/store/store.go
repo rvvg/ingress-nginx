@@ -199,9 +199,11 @@ func (i *Informer) Run(stopCh chan struct{}) {
 	// HasSynced of an informer only reports that the initial list has been delivered to the event handlers.
 	// Wait until the handlers have also processed it, so the stores they fill are complete. Like the waits above,
 	// this one has no timeout and returns false only when stopCh is closed.
+	handlersStart := time.Now()
 	if !cache.WaitForCacheSync(stopCh, i.handlersSynced...) {
 		runtime.HandleError(fmt.Errorf("stopped before the event handlers processed the initial list"))
 	}
+	klog.InfoS("Event handlers processed the initial list", "duration", time.Since(handlersStart))
 
 	// in big clusters, deltas can keep arriving even after HasSynced
 	// functions have returned 'true'
@@ -220,9 +222,11 @@ func (i *Informer) Run(stopCh chan struct{}) {
 	// The Ingress event handler parses the annotations of every Ingress and adds it to the store used to build the
 	// configuration. Without this wait the initial sync could run with only part of the Ingresses, and the pod
 	// would report ready while answering 404 for the rest.
+	ingressStart := time.Now()
 	if i.ingressHandlerSynced != nil && !cache.WaitForCacheSync(stopCh, i.ingressHandlerSynced) {
 		runtime.HandleError(fmt.Errorf("stopped before the ingress event handler processed the initial list"))
 	}
+	klog.InfoS("Ingress event handler processed the initial list", "duration", time.Since(ingressStart))
 }
 
 // k8sStore internal Storer implementation using informers and thread safe stores
