@@ -585,6 +585,12 @@ This annotation allows you to return a temporal redirect (Return Code 302) inste
 
 This annotation allows you to modify the status code used for temporal redirects.  For example `nginx.ingress.kubernetes.io/temporal-redirect-code: '307'` would return your temporal-redirect with a 307.
 
+The URL of `permanent-redirect` and `temporal-redirect` may contain regex captures (`$1` to `$9`) and these NGINX
+variables: `$args`, `$document_uri`, `$host`, `$http_host`, `$is_args`, `$query_string`, `$request_method`,
+`$request_uri`, `$scheme`, `$server_name`, `$server_port`, `$uri` and any `$arg_*`, `$cookie_*` or `$http_*` variable.
+For example `nginx.ingress.kubernetes.io/permanent-redirect: https://www.example.com$request_uri` keeps the path and
+the query string. Percent-encoded characters, `#`, `+`, `@` and `!` are allowed; spaces, quotes, `;`, `{` and `}` are not.
+
 ### SSL Passthrough
 
 The annotation `nginx.ingress.kubernetes.io/ssl-passthrough` instructs the controller to send TLS connections directly

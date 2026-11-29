@@ -87,4 +87,31 @@ var _ = framework.DescribeAnnotation("permanent-redirect permanent-redirect-code
 			Status(redirectCode).
 			Header("Location").Equal(redirectURL)
 	})
+
+	ginkgo.It("should redirect to a URL with NGINX variables", func() {
+		host := "redirect"
+		redirectPath := "/something"
+		redirectURL := "http://redirect.example.com$request_uri"
+
+		annotations := map[string]string{
+			"nginx.ingress.kubernetes.io/permanent-redirect": redirectURL,
+		}
+
+		ing := framework.NewSingleIngress(host, redirectPath, host, f.Namespace, framework.EchoService, 80, annotations)
+		f.EnsureIngress(ing)
+
+		f.WaitForNginxServer(host,
+			func(server string) bool {
+				return strings.Contains(server, fmt.Sprintf("return 301 %s;", redirectURL))
+			})
+
+		ginkgo.By("sending request to redirected URL path")
+		f.HTTPTestClient().
+			GET(redirectPath+"/page").
+			WithQuery("a", "b").
+			WithHeader("Host", host).
+			Expect().
+			Status(http.StatusMovedPermanently).
+			Header("Location").Equal("http://redirect.example.com/something/page?a=b")
+	})
 })

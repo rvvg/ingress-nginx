@@ -212,3 +212,51 @@ func TestParseAnnotations(t *testing.T) {
 		t.Errorf("unexpected error parsing ingress with relative-redirects")
 	}
 }
+
+func TestValidateRedirectURL(t *testing.T) {
+	valid := []string{
+		"https://example.com",
+		"https://example.com$request_uri",
+		"https://www.example.com/$request_uri",
+		"$scheme://example.com$request_uri",
+		"https://$1.toolforge.org/$3$is_args$args",
+		"https://redirect-target.com/v2/$1?mode=legacy",
+		"https://example.com/$1/en/page/$2",
+		"https://www.example.com/?key=value%20space",
+		"/backoffice/#/ext/bopl/licensee/frontend/new/#/decommissioned",
+		"https://example.com/?a=$arg_lang&ref=$http_referer",
+		"https://user@example.com/+path!",
+	}
+	for _, v := range valid {
+		if err := validateRedirectURL(v); err != nil {
+			t.Errorf("expected %q to be valid: %v", v, err)
+		}
+	}
+
+	invalid := []string{
+		"https://example.com/ path",
+		"https://example.com/;return 200",
+		"https://example.com/${request_uri}",
+		"https://example.com/'x'",
+		`https://example.com/"x"`,
+		"https://example.com/\nreturn 200",
+		"https://example.com/$",
+		"https://example.com/$unknown_variable",
+		"https://example.com/$http_",
+		"https://example.com/{x}",
+	}
+	for _, v := range invalid {
+		if err := validateRedirectURL(v); err == nil {
+			t.Errorf("expected %q to be invalid", v)
+		}
+	}
+}
+
+func TestIsValidURLWithSchemeVariable(t *testing.T) {
+	if err := isValidURL("$scheme://example.com$request_uri"); err != nil {
+		t.Errorf("expected $scheme URL to be valid: %v", err)
+	}
+	if err := isValidURL("ftp://example.com"); err == nil {
+		t.Errorf("expected ftp URL to be invalid")
+	}
+}
