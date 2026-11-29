@@ -164,6 +164,8 @@ In some scenarios the exposed URL in the backend service differs from the specif
 Set the annotation `nginx.ingress.kubernetes.io/rewrite-target` to the path expected by the service.
 
 If the Application Root is exposed in a different path and needs to be redirected, set the annotation `nginx.ingress.kubernetes.io/app-root` to redirect requests for `/`.
+When the location redirects HTTP to HTTPS (`force-ssl-redirect`, or `ssl-redirect` with a TLS certificate for the host),
+the app-root redirect goes to `https://` directly instead of redirecting to HTTP first.
 
 !!! example
     Please check the [rewrite](../../examples/rewrite/README.md) example.

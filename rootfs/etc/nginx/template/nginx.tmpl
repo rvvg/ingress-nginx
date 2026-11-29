@@ -1009,7 +1009,7 @@ stream {
 
         {{ if not (empty $location.Rewrite.AppRoot) }}
         if ($uri = /) {
-            return 302 $scheme://$http_host{{ $location.Rewrite.AppRoot }};
+            return 302 {{ buildAppRootRedirect $server $location $all }};
         }
         {{ end }}
 

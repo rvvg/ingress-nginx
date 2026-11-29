@@ -2152,3 +2152,72 @@ func TestCleanConf(t *testing.T) {
 		t.Errorf("cleanConf result don't match with expected: %s", diff)
 	}
 }
+
+// The app-root redirect goes to HTTPS directly when the location redirects HTTP to HTTPS (#6340).
+func TestBuildAppRootRedirect(t *testing.T) {
+	cert := &ingress.SSLCert{CN: []string{"example.com", "www.example.com"}}
+	all := config.TemplateConfig{ListenPorts: &config.ListenPorts{HTTPS: 443}, Cfg: config.NewDefault()}
+
+	tests := map[string]struct {
+		server   ingress.Server
+		location ingress.Location
+		cfg      func(*config.TemplateConfig)
+		expected string
+	}{
+		"without ssl-redirect": {
+			server:   ingress.Server{Hostname: "example.com", SSLCert: cert},
+			location: ingress.Location{Path: "/"},
+			expected: "$scheme://$http_host/app",
+		},
+		"ssl-redirect without certificate": {
+			server:   ingress.Server{Hostname: "example.com"},
+			location: ingress.Location{Path: "/", Rewrite: rewrite.Config{SSLRedirect: true}},
+			expected: "$scheme://$http_host/app",
+		},
+		"ssl-redirect with certificate": {
+			server:   ingress.Server{Hostname: "example.com", SSLCert: cert},
+			location: ingress.Location{Path: "/", Rewrite: rewrite.Config{SSLRedirect: true}},
+			expected: "https://$host/app",
+		},
+		"force-ssl-redirect without certificate": {
+			server:   ingress.Server{Hostname: "example.com"},
+			location: ingress.Location{Path: "/", Rewrite: rewrite.Config{ForceSSLRedirect: true}},
+			expected: "https://$host/app",
+		},
+		"location in no-tls-redirect-locations": {
+			server:   ingress.Server{Hostname: "example.com", SSLCert: cert},
+			location: ingress.Location{Path: "/", Rewrite: rewrite.Config{ForceSSLRedirect: true}},
+			cfg:      func(c *config.TemplateConfig) { c.Cfg.NoTLSRedirectLocations = "/" },
+			expected: "$scheme://$http_host/app",
+		},
+		"alias not covered by the certificate": {
+			server:   ingress.Server{Hostname: "example.com", Aliases: []string{"other.example.org"}, SSLCert: cert},
+			location: ingress.Location{Path: "/", Rewrite: rewrite.Config{SSLRedirect: true}},
+			expected: "$scheme://$http_host/app",
+		},
+		"alias covered by the certificate": {
+			server:   ingress.Server{Hostname: "example.com", Aliases: []string{"www.example.com"}, SSLCert: cert},
+			location: ingress.Location{Path: "/", Rewrite: rewrite.Config{SSLRedirect: true}},
+			expected: "https://$host/app",
+		},
+		"use-port-in-redirects": {
+			server:   ingress.Server{Hostname: "example.com", SSLCert: cert},
+			location: ingress.Location{Path: "/", UsePortInRedirects: true, Rewrite: rewrite.Config{SSLRedirect: true}},
+			expected: "https://$host:443/app",
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			a := all
+			a.Cfg = config.NewDefault()
+			if tc.cfg != nil {
+				tc.cfg(&a)
+			}
+			tc.location.Rewrite.AppRoot = "/app"
+			if got := buildAppRootRedirect(&tc.server, &tc.location, a); got != tc.expected {
+				t.Errorf("buildAppRootRedirect() = %q, expected %q", got, tc.expected)
+			}
+		})
+	}
+}

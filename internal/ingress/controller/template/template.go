@@ -45,6 +45,7 @@ import (
 	"k8s.io/ingress-nginx/internal/ingress/annotations/redirect"
 	"k8s.io/ingress-nginx/internal/ingress/controller/config"
 	ing_net "k8s.io/ingress-nginx/internal/net"
+	"k8s.io/ingress-nginx/internal/net/ssl"
 	"k8s.io/ingress-nginx/pkg/apis/ingress"
 )
 
@@ -294,6 +295,7 @@ var funcMap = text_template.FuncMap{
 	"buildRateLimitZones":             buildRateLimitZones,
 	"buildRateLimit":                  buildRateLimit,
 	"locationConfigForLua":            locationConfigForLua,
+	"buildAppRootRedirect":            buildAppRootRedirect,
 	"buildResolvers":                  buildResolvers,
 	"buildUpstreamName":               buildUpstreamName,
 	"isLocationInLocationList":        isLocationInLocationList,
@@ -456,6 +458,58 @@ func locationConfigForLua(l, a interface{}) string {
 		location.Rewrite.PreserveTrailingSlash,
 		location.UsePortInRedirects,
 	)
+}
+
+// buildAppRootRedirect returns the target of the app-root redirect of a location. The app-root redirect runs in the
+// server rewrite phase, before the Lua rewrite of the location that redirects to HTTPS, so a plain HTTP request to
+// "/" went to http://host/<app-root> first and only then to HTTPS (#6340). When the Lua rewrite would redirect the
+// request to HTTPS, the app-root redirect goes to HTTPS directly, with the host and port the Lua redirect uses.
+func buildAppRootRedirect(s, l, a interface{}) string {
+	server, ok := s.(*ingress.Server)
+	if !ok {
+		klog.Errorf("expected an '*ingress.Server' type but %T was given", s)
+		return ""
+	}
+	location, ok := l.(*ingress.Location)
+	if !ok {
+		klog.Errorf("expected an '*ingress.Location' type but %T was given", l)
+		return ""
+	}
+	all, ok := a.(config.TemplateConfig)
+	if !ok {
+		klog.Errorf("expected a 'config.TemplateConfig' type but %T was given", a)
+		return ""
+	}
+
+	appRoot := location.Rewrite.AppRoot
+	if !redirectsToHTTPS(server, location, all) {
+		return "$scheme://$http_host" + appRoot
+	}
+	if location.UsePortInRedirects && all.ListenPorts != nil {
+		return fmt.Sprintf("https://$host:%d%s", all.ListenPorts.HTTPS, appRoot)
+	}
+	return "https://$host" + appRoot
+}
+
+// redirectsToHTTPS reports whether the Lua rewrite of the location (lua_ingress.lua, redirect_to_https) redirects
+// a plain HTTP request for every name of the server to HTTPS.
+func redirectsToHTTPS(server *ingress.Server, location *ingress.Location, all config.TemplateConfig) bool {
+	if isLocationInLocationList(location, all.Cfg.NoTLSRedirectLocations) {
+		return false
+	}
+	if location.Rewrite.ForceSSLRedirect {
+		return true
+	}
+	if !location.Rewrite.SSLRedirect || server.SSLCert == nil {
+		return false
+	}
+	// Lua checks the certificate for the requested name, and an alias may not be covered by it.
+	for _, alias := range server.Aliases {
+		if !ssl.IsValidHostname(alias, server.SSLCert.CN) {
+			return false
+		}
+	}
+	return true
 }
 
 // buildResolvers returns the resolvers reading the /etc/resolv.conf file
