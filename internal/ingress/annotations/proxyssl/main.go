@@ -145,6 +145,9 @@ func (pssl1 *Config) Equal(pssl2 *Config) bool {
 	if pssl1.ProxySSLServerName != pssl2.ProxySSLServerName {
 		return false
 	}
+	if pssl1.ProxySSLName != pssl2.ProxySSLName {
+		return false
+	}
 	return true
 }
 

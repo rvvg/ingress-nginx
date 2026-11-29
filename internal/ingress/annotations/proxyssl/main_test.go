@@ -332,3 +332,16 @@ func TestProxySSLNameWithoutSecret(t *testing.T) {
 		t.Errorf("expected a missing annotation error without proxy-ssl-secret, proxy-ssl-name and proxy-ssl-server-name, got %v", err)
 	}
 }
+
+// A change of proxy-ssl-name alone must be detected, or the configuration would not be updated.
+func TestEqualsProxySSLName(t *testing.T) {
+	cfg1 := &Config{ProxySSLName: "a.example.com"}
+	cfg2 := &Config{ProxySSLName: "b.example.com"}
+	if cfg1.Equal(cfg2) {
+		t.Errorf("expected configurations with different proxy-ssl-name to differ")
+	}
+	cfg2.ProxySSLName = cfg1.ProxySSLName
+	if !cfg1.Equal(cfg2) {
+		t.Errorf("expected configurations with the same proxy-ssl-name to be equal")
+	}
+}
