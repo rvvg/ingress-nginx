@@ -197,9 +197,10 @@ func (i *Informer) Run(stopCh chan struct{}) {
 	}
 
 	// HasSynced of an informer only reports that the initial list has been delivered to the event handlers.
-	// Wait until the handlers have also processed it, so the stores they fill are complete.
+	// Wait until the handlers have also processed it, so the stores they fill are complete. Like the waits above,
+	// this one has no timeout and returns false only when stopCh is closed.
 	if !cache.WaitForCacheSync(stopCh, i.handlersSynced...) {
-		runtime.HandleError(fmt.Errorf("timed out waiting for event handlers to sync"))
+		runtime.HandleError(fmt.Errorf("stopped before the event handlers processed the initial list"))
 	}
 
 	// in big clusters, deltas can keep arriving even after HasSynced
@@ -220,7 +221,7 @@ func (i *Informer) Run(stopCh chan struct{}) {
 	// configuration. Without this wait the initial sync could run with only part of the Ingresses, and the pod
 	// would report ready while answering 404 for the rest.
 	if i.ingressHandlerSynced != nil && !cache.WaitForCacheSync(stopCh, i.ingressHandlerSynced) {
-		runtime.HandleError(fmt.Errorf("timed out waiting for the ingress event handler to sync"))
+		runtime.HandleError(fmt.Errorf("stopped before the ingress event handler processed the initial list"))
 	}
 }
 
@@ -876,14 +877,14 @@ func New(
 	}
 
 	if reg, err := store.informers.Ingress.AddEventHandler(ingEventHandler); err != nil {
-		klog.Errorf("Error adding ingress event handler: %v", err)
+		klog.Errorf("Error adding ingress event handler, the initial sync will not wait for it: %v", err)
 	} else {
 		store.informers.ingressHandlerSynced = reg.HasSynced
 	}
 	addEventHandler := func(informer cache.SharedIndexInformer, handler cache.ResourceEventHandler, name string) {
 		reg, err := informer.AddEventHandler(handler)
 		if err != nil {
-			klog.Errorf("Error adding %s event handler: %v", name, err)
+			klog.Errorf("Error adding %s event handler, the initial sync will not wait for it: %v", name, err)
 			return
 		}
 		store.informers.handlersSynced = append(store.informers.handlersSynced, reg.HasSynced)
