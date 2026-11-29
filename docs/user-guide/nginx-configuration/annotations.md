@@ -313,6 +313,9 @@ It is possible to authenticate to a proxied HTTPS backend with certificate using
 * `nginx.ingress.kubernetes.io/proxy-ssl-server-name`:
   Enables passing of the server name through TLS Server Name Indication extension (SNI, RFC 6066) when establishing a connection with the proxied HTTPS server.
 
+`proxy-ssl-name` and `proxy-ssl-server-name` also work without `proxy-ssl-secret`, for example to send a specific SNI
+name to an HTTPS backend that needs no client certificate. The other annotations require `proxy-ssl-secret`.
+
 ### Configuration snippet
 
 Using this annotation you can add additional configuration to the NGINX location. For example:
