@@ -73,7 +73,7 @@ func (f *Framework) ExecCommand(pod *corev1.Pod, command string) (string, error)
 
 	err := cmd.Run()
 	if err != nil {
-		return "", fmt.Errorf("could not execute '%s %s': %v", cmd.Path, cmd.Args, err)
+		return "", fmt.Errorf("could not execute '%s %s': %v (stdout: %q, stderr: %q)", cmd.Path, cmd.Args, err, execOut.String(), execErr.String())
 	}
 
 	if execErr.Len() > 0 {
