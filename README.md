@@ -89,9 +89,11 @@ Template ([`rootfs/etc/nginx/template/nginx.tmpl`](rootfs/etc/nginx/template/ngi
 - Since v1.15.3: a plain HTTP request to `/` gets the `app-root` redirect to `https://$host<app-root>` directly when the
   location redirects HTTP to HTTPS (`force-ssl-redirect`, or `ssl-redirect` with a certificate for every name of the
   server). Upstream redirected it to `http://host<app-root>` first and only then to HTTPS
-  ([#6340](https://github.com/kubernetes/ingress-nginx/issues/6340)). HTTPS requests keep the scheme and port of the
-  request, and with `use-forwarded-headers` the redirect stays as in upstream. The scheme comes from the maps
-  `$redirect_access_scheme` and `$app_root_redirect_base` at the `http` level.
+  ([#6340](https://github.com/kubernetes/ingress-nginx/issues/6340)). Other requests keep `$scheme://$http_host` as in
+  upstream, including HTTPS requests on a non-default port and PROXY protocol connections to port 443. With
+  `use-forwarded-headers` the redirect stays as in upstream, so a plain HTTP request still goes through
+  `http://host<app-root>` first. The scheme comes from the maps `$redirect_access_scheme`, `$app_root_redirect_base` and
+  `$app_root_redirect_base_port` at the `http` level.
 - Since v1.15.3: when `use-regex` or `rewrite-target` on any Ingress of a host turns all its locations into regexes, a
   path with `pathType: Exact` is rendered as `~* "^<path>$"` and matches only the whole path. Upstream rendered it as
   `~* "^<path>"`, which matched as a prefix. Like the other paths of such a host, it is a case-insensitive regular
@@ -99,9 +101,10 @@ Template ([`rootfs/etc/nginx/template/nginx.tmpl`](rootfs/etc/nginx/template/ngi
   ([#10618](https://github.com/kubernetes/ingress-nginx/issues/10618)). Before upgrading, check Ingresses with
   `pathType: Exact` on hosts where any Ingress has `use-regex` or `rewrite-target`: requests below such a path, which
   they used to receive, now go to other locations of the host or to the default backend.
-- Since v1.15.3: a custom `nginx.tmpl` needs the maps above and `buildAppRootRedirect` for the `app-root` change. A
-  template that calls `buildAppRootRedirect` does not load on older controllers, so roll a custom template back
-  together with the controller.
+- Since v1.15.3: a custom `nginx.tmpl` needs all three maps above together with `buildAppRootRedirect` for the
+  `app-root` change; with the function but without the maps, `nginx -t` fails with an unknown variable. A template that
+  calls `buildAppRootRedirect` does not parse on older controllers, so roll a custom template back together with the
+  controller. A custom template without either keeps the upstream `app-root` redirect.
 
 Annotations ([`internal/ingress/annotations/`](internal/ingress/annotations/)):
 

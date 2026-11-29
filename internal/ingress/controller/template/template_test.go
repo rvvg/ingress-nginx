@@ -2177,6 +2177,44 @@ func TestCleanConf(t *testing.T) {
 	}
 }
 
+// The maps used by the app-root redirect are rendered at the http level, with the PROXY protocol port when enabled.
+func TestTemplateRendersAppRootRedirectMaps(t *testing.T) {
+	for _, proxyProtocol := range []bool{false, true} {
+		dat := mustReadTemplateConfig(t)
+		dat.Cfg.UseProxyProtocol = proxyProtocol
+		dat.ListenPorts.HTTPS = 443
+
+		ngxTpl, err := NewTemplate(nginx.TemplatePath)
+		if err != nil {
+			t.Fatalf("invalid NGINX template: %v", err)
+		}
+		rt, err := ngxTpl.Write(&dat)
+		if err != nil {
+			t.Fatalf("invalid NGINX template: %v", err)
+		}
+		out := string(rt)
+
+		source := "map $scheme $redirect_access_scheme {"
+		if proxyProtocol {
+			source = "map $proxy_protocol_server_port $redirect_access_scheme {"
+		}
+		for _, want := range []string{
+			source,
+			"map $redirect_access_scheme $app_root_redirect_base {",
+			"https://$host;",
+			"map $redirect_access_scheme $app_root_redirect_base_port {",
+			"https://$host:443;",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("proxy protocol %v: expected %q in the rendered configuration", proxyProtocol, want)
+			}
+		}
+		if hasPort443 := strings.Contains(out, "443     https;"); hasPort443 != proxyProtocol {
+			t.Errorf("proxy protocol %v: PROXY protocol port 443 entry rendered = %v", proxyProtocol, hasPort443)
+		}
+	}
+}
+
 // The app-root redirect goes to HTTPS directly when the location redirects HTTP to HTTPS (#6340).
 func TestBuildAppRootRedirect(t *testing.T) {
 	const (
