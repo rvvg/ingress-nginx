@@ -86,14 +86,22 @@ Template ([`rootfs/etc/nginx/template/nginx.tmpl`](rootfs/etc/nginx/template/ngi
   `if ($redirect_uri_has_crlf) { return 400; }`, because NGINX copies a percent-decoded CR or LF from the path into the
   `Location` header. The variable comes from a `map $uri` at the `http` level: a regex in the `if` itself would reset
   the captures of the location regex. A custom `nginx.tmpl` needs both the `map` and the `if` to get this protection.
-- Since v1.15.3: the `app-root` redirect goes to `https://$host<app-root>` directly when the location redirects HTTP to
-  HTTPS (`force-ssl-redirect`, or `ssl-redirect` with a certificate for every name of the server). Upstream redirected
-  a plain HTTP request to `http://host<app-root>` first and only then to HTTPS
-  ([#6340](https://github.com/kubernetes/ingress-nginx/issues/6340)).
+- Since v1.15.3: a plain HTTP request to `/` gets the `app-root` redirect to `https://$host<app-root>` directly when the
+  location redirects HTTP to HTTPS (`force-ssl-redirect`, or `ssl-redirect` with a certificate for every name of the
+  server). Upstream redirected it to `http://host<app-root>` first and only then to HTTPS
+  ([#6340](https://github.com/kubernetes/ingress-nginx/issues/6340)). HTTPS requests keep the scheme and port of the
+  request, and with `use-forwarded-headers` the redirect stays as in upstream. The scheme comes from the maps
+  `$redirect_access_scheme` and `$app_root_redirect_base` at the `http` level.
 - Since v1.15.3: when `use-regex` or `rewrite-target` on any Ingress of a host turns all its locations into regexes, a
   path with `pathType: Exact` is rendered as `~* "^<path>$"` and matches only the whole path. Upstream rendered it as
-  `~* "^<path>"`, which matched as a prefix. The exact match that the controller adds for a `Prefix` path still matches
-  as a prefix, as before ([#10618](https://github.com/kubernetes/ingress-nginx/issues/10618)).
+  `~* "^<path>"`, which matched as a prefix. Like the other paths of such a host, it is a case-insensitive regular
+  expression. The exact match that the controller adds for a `Prefix` path still matches as a prefix, as before
+  ([#10618](https://github.com/kubernetes/ingress-nginx/issues/10618)). Before upgrading, check Ingresses with
+  `pathType: Exact` on hosts where any Ingress has `use-regex` or `rewrite-target`: requests below such a path, which
+  they used to receive, now go to other locations of the host or to the default backend.
+- Since v1.15.3: a custom `nginx.tmpl` needs the maps above and `buildAppRootRedirect` for the `app-root` change. A
+  template that calls `buildAppRootRedirect` does not load on older controllers, so roll a custom template back
+  together with the controller.
 
 Annotations ([`internal/ingress/annotations/`](internal/ingress/annotations/)):
 
@@ -111,8 +119,10 @@ Annotations ([`internal/ingress/annotations/`](internal/ingress/annotations/)):
   and the location proxies to the backend.
 - Since v1.15.3: `proxy-ssl-name` and `proxy-ssl-server-name` apply without `proxy-ssl-secret`, for example to send an
   SNI name to an HTTPS backend that needs no client certificate. Upstream ignored them without the secret
-  ([#6728](https://github.com/kubernetes/ingress-nginx/issues/6728)). A change of `proxy-ssl-name` alone, or of the
-  path type of a path, now updates the configuration; upstream missed both.
+  ([#6728](https://github.com/kubernetes/ingress-nginx/issues/6728)). They are rendered in the locations. Ingresses
+  that already had these annotations without the secret start sending the SNI name to their backends after the
+  upgrade. A change of `proxy-ssl-name` alone, or of the path type of a path, now updates the configuration; upstream
+  missed both.
 
 Ingress handling ([`internal/ingress/controller/store/store.go`](internal/ingress/controller/store/store.go)):
 

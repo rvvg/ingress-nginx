@@ -394,6 +394,22 @@ http {
         "~[\x0d\x0a]"   1;
     }
 
+    # The scheme the Lua rewrite of a location sees when it decides on the redirect to HTTPS (pass_access_scheme in
+    # lua_ingress.lua), without use-forwarded-headers. The app-root redirect goes to HTTPS directly for plain HTTP
+    # requests of locations that redirect to HTTPS, and keeps the scheme and port of the request otherwise.
+    map {{ if $cfg.UseProxyProtocol }}$proxy_protocol_server_port{{ else }}$scheme{{ end }} $redirect_access_scheme {
+        {{ if $cfg.UseProxyProtocol }}443     https;{{ end }}
+        default $scheme;
+    }
+    map $redirect_access_scheme $app_root_redirect_base {
+        http    https://$host;
+        default $scheme://$http_host;
+    }
+    map $redirect_access_scheme $app_root_redirect_base_port {
+        http    https://$host:{{ $all.ListenPorts.HTTPS }};
+        default $scheme://$http_host;
+    }
+
     # Reverse proxies can detect if a client provides a X-Request-ID header, and pass it on to the backend server.
     # If no such header is provided, it can provide a random value.
     map $http_x_request_id $req_id {

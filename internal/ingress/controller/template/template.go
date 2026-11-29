@@ -462,8 +462,10 @@ func locationConfigForLua(l, a interface{}) string {
 
 // buildAppRootRedirect returns the target of the app-root redirect of a location. The app-root redirect runs in the
 // server rewrite phase, before the Lua rewrite of the location that redirects to HTTPS, so a plain HTTP request to
-// "/" went to http://host/<app-root> first and only then to HTTPS (#6340). When the Lua rewrite would redirect the
-// request to HTTPS, the app-root redirect goes to HTTPS directly, with the host and port the Lua redirect uses.
+// "/" went to http://host/<app-root> first and only then to HTTPS (#6340). For a location that redirects to HTTPS, the
+// target comes from a map on the scheme of the request: plain HTTP requests go to HTTPS directly, with the host and
+// port the Lua redirect uses, and other requests keep their scheme and port. With use-forwarded-headers, Lua takes
+// the scheme and host from the X-Forwarded-* headers, so the redirect stays as in upstream.
 func buildAppRootRedirect(s, l, a interface{}) string {
 	server, ok := s.(*ingress.Server)
 	if !ok {
@@ -482,13 +484,13 @@ func buildAppRootRedirect(s, l, a interface{}) string {
 	}
 
 	appRoot := location.Rewrite.AppRoot
-	if !redirectsToHTTPS(server, location, &all) {
+	if all.Cfg.UseForwardedHeaders || !redirectsToHTTPS(server, location, &all) {
 		return "$scheme://$http_host" + appRoot
 	}
-	if location.UsePortInRedirects && all.ListenPorts != nil {
-		return fmt.Sprintf("https://$host:%d%s", all.ListenPorts.HTTPS, appRoot)
+	if location.UsePortInRedirects {
+		return "$app_root_redirect_base_port" + appRoot
 	}
-	return "https://$host" + appRoot
+	return "$app_root_redirect_base" + appRoot
 }
 
 // redirectsToHTTPS reports whether the Lua rewrite of the location (lua_ingress.lua, redirect_to_https) redirects

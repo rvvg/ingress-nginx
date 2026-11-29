@@ -2181,7 +2181,7 @@ func TestCleanConf(t *testing.T) {
 func TestBuildAppRootRedirect(t *testing.T) {
 	const (
 		appRootHTTP  = "$scheme://$http_host/app"
-		appRootHTTPS = "https://$host/app"
+		appRootHTTPS = "$app_root_redirect_base/app"
 	)
 
 	cert := &ingress.SSLCert{CN: []string{"example.com", "www.example.com"}}
@@ -2232,7 +2232,13 @@ func TestBuildAppRootRedirect(t *testing.T) {
 		"use-port-in-redirects": {
 			server:   ingress.Server{Hostname: "example.com", SSLCert: cert},
 			location: ingress.Location{Path: "/", UsePortInRedirects: true, Rewrite: rewrite.Config{SSLRedirect: true}},
-			expected: "https://$host:443/app",
+			expected: "$app_root_redirect_base_port/app",
+		},
+		"use-forwarded-headers": {
+			server:   ingress.Server{Hostname: "example.com", SSLCert: cert},
+			location: ingress.Location{Path: "/", Rewrite: rewrite.Config{ForceSSLRedirect: true}},
+			cfg:      func(c *config.TemplateConfig) { c.Cfg.UseForwardedHeaders = true },
+			expected: appRootHTTP,
 		},
 	}
 
