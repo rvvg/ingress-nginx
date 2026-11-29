@@ -59,6 +59,21 @@ var _ = framework.IngressNginxDescribe("Configure Opentelemetry", func() {
 			})
 	})
 
+	ginkgo.It("should trace only the annotated locations when it is disabled globally", func() {
+		config := map[string]string{}
+		config[enableOpentelemetry] = disable
+		config[opentelemetryConfig] = opentelemetryConfigPath
+		f.SetNginxConfigMapData(config)
+
+		annotations := map[string]string{"nginx.ingress.kubernetes.io/enable-opentelemetry": enable}
+		f.EnsureIngress(framework.NewSingleIngress(enableOpentelemetry, "/", enableOpentelemetry, f.Namespace, "http-svc", 80, annotations))
+
+		f.WaitForNginxConfiguration(
+			func(cfg string) bool {
+				return strings.Contains(cfg, "opentelemetry off;") && strings.Contains(cfg, "opentelemetry on;")
+			})
+	})
+
 	ginkgo.It("should exists opentelemetry directive when is enabled", func() {
 		config := map[string]string{}
 		config[enableOpentelemetry] = enable

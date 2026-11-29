@@ -1245,6 +1245,12 @@ func buildOpentelemetry(c, s interface{}) string {
 
 	buf.WriteString("\r\n")
 
+	// The module traces every location unless told otherwise. When it is loaded only for the locations
+	// with the enable-opentelemetry annotation, turn it off for the rest; those locations turn it on again.
+	if !cfg.EnableOpentelemetry {
+		buf.WriteString("opentelemetry off;\n")
+	}
+
 	if cfg.OpentelemetryOperationName != "" {
 		fmt.Fprintf(buf, "opentelemetry_operation_name \"%s\";\n", cfg.OpentelemetryOperationName)
 	}

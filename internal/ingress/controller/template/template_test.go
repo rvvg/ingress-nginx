@@ -1781,6 +1781,23 @@ func TestBuildOpenTelemetry(t *testing.T) {
 	if expected != actual {
 		t.Errorf("Expected '%v' but returned '%v'", expected, actual)
 	}
+
+	// Loaded only for an annotated location: tracing is off for the other locations (#10966).
+	annotatedOnly := []*ingress.Server{{
+		Hostname:  "example.com",
+		Locations: []*ingress.Location{{Path: "/", Opentelemetry: opentelemetry.Config{Enabled: true, Set: true}}},
+	}}
+	expected = "\r\n"
+	expected += "opentelemetry off;\n"
+	actual = buildOpentelemetry(config.Configuration{}, annotatedOnly)
+	if expected != actual {
+		t.Errorf("Expected '%v' but returned '%v'", expected, actual)
+	}
+
+	actual = buildOpentelemetryForLocation(false, false, annotatedOnly[0].Locations[0])
+	if !strings.HasPrefix(actual, "opentelemetry on;") {
+		t.Errorf("Expected the annotated location to turn tracing on, but returned '%v'", actual)
+	}
 }
 
 func TestEnforceRegexModifier(t *testing.T) {
