@@ -482,7 +482,7 @@ func buildAppRootRedirect(s, l, a interface{}) string {
 	}
 
 	appRoot := location.Rewrite.AppRoot
-	if !redirectsToHTTPS(server, location, all) {
+	if !redirectsToHTTPS(server, location, &all) {
 		return "$scheme://$http_host" + appRoot
 	}
 	if location.UsePortInRedirects && all.ListenPorts != nil {
@@ -493,7 +493,7 @@ func buildAppRootRedirect(s, l, a interface{}) string {
 
 // redirectsToHTTPS reports whether the Lua rewrite of the location (lua_ingress.lua, redirect_to_https) redirects
 // a plain HTTP request for every name of the server to HTTPS.
-func redirectsToHTTPS(server *ingress.Server, location *ingress.Location, all config.TemplateConfig) bool {
+func redirectsToHTTPS(server *ingress.Server, location *ingress.Location, all *config.TemplateConfig) bool {
 	if isLocationInLocationList(location, all.Cfg.NoTLSRedirectLocations) {
 		return false
 	}

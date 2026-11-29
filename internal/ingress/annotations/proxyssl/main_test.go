@@ -290,13 +290,15 @@ func TestEquals(t *testing.T) {
 	}
 }
 
+const backendSSLName = "backend.example.com"
+
 // proxy-ssl-name and proxy-ssl-server-name apply without proxy-ssl-secret (#6728).
 func TestProxySSLNameWithoutSecret(t *testing.T) {
 	ing := buildIngress()
 	fakeSecret := &mockSecret{}
 
 	ing.SetAnnotations(map[string]string{
-		parser.GetAnnotationWithPrefix("proxy-ssl-name"):        "backend.example.com",
+		parser.GetAnnotationWithPrefix("proxy-ssl-name"):        backendSSLName,
 		parser.GetAnnotationWithPrefix("proxy-ssl-server-name"): "on",
 	})
 	i, err := NewParser(fakeSecret).Parse(ing)
@@ -307,7 +309,7 @@ func TestProxySSLNameWithoutSecret(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected *Config but got %T", i)
 	}
-	if u.ProxySSLName != "backend.example.com" || u.ProxySSLServerName != "on" {
+	if u.ProxySSLName != backendSSLName || u.ProxySSLServerName != "on" {
 		t.Errorf("expected proxy-ssl-name and proxy-ssl-server-name to be set, got %q and %q", u.ProxySSLName, u.ProxySSLServerName)
 	}
 	if u.CAFileName != "" || u.PemFileName != "" || u.Verify != "" {
@@ -315,13 +317,17 @@ func TestProxySSLNameWithoutSecret(t *testing.T) {
 	}
 
 	ing.SetAnnotations(map[string]string{
-		parser.GetAnnotationWithPrefix("proxy-ssl-name"): "backend.example.com",
+		parser.GetAnnotationWithPrefix("proxy-ssl-name"): backendSSLName,
 	})
 	i, err = NewParser(fakeSecret).Parse(ing)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if u := i.(*Config); u.ProxySSLName != "backend.example.com" || u.ProxySSLServerName != "" {
+	u, ok = i.(*Config)
+	if !ok {
+		t.Fatalf("expected *Config but got %T", i)
+	}
+	if u.ProxySSLName != backendSSLName || u.ProxySSLServerName != "" {
 		t.Errorf("expected only proxy-ssl-name to be set, got %q and %q", u.ProxySSLName, u.ProxySSLServerName)
 	}
 

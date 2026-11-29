@@ -24,12 +24,14 @@ import (
 
 // Only the Exact location added for a Prefix path is marked, so that a declared Exact path stays exact when the
 // locations of the server become regexes (#10618).
+const fooPath = "/foo"
+
 func TestUpdateServerLocationsMarksExactFromPrefix(t *testing.T) {
 	prefix := pathTypePrefix
 	exact := pathTypeExact
 
 	locations := updateServerLocations([]*ingress.Location{
-		{Path: "/foo", PathType: &prefix},
+		{Path: fooPath, PathType: &prefix},
 		{Path: "/bar", PathType: &exact},
 	})
 
@@ -40,7 +42,7 @@ func TestUpdateServerLocationsMarksExactFromPrefix(t *testing.T) {
 		}
 	}
 
-	if fromPrefix, ok := got["/foo"]; !ok || !fromPrefix {
+	if fromPrefix, ok := got[fooPath]; !ok || !fromPrefix {
 		t.Errorf("expected an Exact location /foo marked as added for the Prefix path, got %v", got)
 	}
 	if fromPrefix, ok := got["/bar"]; !ok || fromPrefix {
@@ -52,13 +54,13 @@ func TestLocationEqualComparesPathType(t *testing.T) {
 	prefix := pathTypePrefix
 	exact := pathTypeExact
 
-	l1 := &ingress.Location{Path: "/foo", PathType: &prefix}
-	l2 := &ingress.Location{Path: "/foo", PathType: &exact}
+	l1 := &ingress.Location{Path: fooPath, PathType: &prefix}
+	l2 := &ingress.Location{Path: fooPath, PathType: &exact}
 	if l1.Equal(l2) {
 		t.Errorf("expected locations with different path types to differ")
 	}
 
-	l3 := &ingress.Location{Path: "/foo", PathType: &exact, ExactFromPrefix: true}
+	l3 := &ingress.Location{Path: fooPath, PathType: &exact, ExactFromPrefix: true}
 	if l2.Equal(l3) {
 		t.Errorf("expected a declared Exact location and one added for a Prefix path to differ")
 	}

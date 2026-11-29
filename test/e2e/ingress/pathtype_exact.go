@@ -27,6 +27,11 @@ import (
 	"k8s.io/ingress-nginx/test/e2e/framework"
 )
 
+const (
+	useRegexAnnotation = "nginx.ingress.kubernetes.io/use-regex"
+	enabled            = "true"
+)
+
 var _ = framework.IngressNginxDescribe("[Ingress] [PathType] exact", func() {
 	f := framework.NewDefaultFramework("exact")
 
@@ -131,7 +136,7 @@ var _ = framework.IngressNginxDescribe("[Ingress] [PathType] exact", func() {
 
 		implementationSpecific := networking.PathTypeImplementationSpecific
 		ing = framework.NewSingleIngress("regex", "/regex/.+", host, f.Namespace, framework.EchoService, 80,
-			map[string]string{"nginx.ingress.kubernetes.io/use-regex": "true"})
+			map[string]string{useRegexAnnotation: enabled})
 		ing.Spec.Rules[0].IngressRuleValue.HTTP.Paths[0].PathType = &implementationSpecific
 		f.EnsureIngress(ing)
 
