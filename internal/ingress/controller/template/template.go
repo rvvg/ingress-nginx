@@ -584,13 +584,18 @@ func buildLocation(input interface{}, enforceRegex bool) string {
 	}
 
 	path := sanitizeQuotedRegex(location.Path)
+	isExact := location.PathType != nil && *location.PathType == networkingv1.PathTypeExact
 	if enforceRegex {
+		// An Exact path keeps matching only the whole path when the locations of the server become regexes (#10618).
+		// The Exact location added for a Prefix path keeps matching as a prefix, as before.
+		if isExact && !location.ExactFromPrefix {
+			return fmt.Sprintf(`~* "^%s$"`, path)
+		}
 		return fmt.Sprintf(`~* "^%s"`, path)
 	}
-	if location.PathType != nil && *location.PathType == networkingv1.PathTypeExact {
+	if isExact {
 		return fmt.Sprintf(`= "%s"`, path)
 	}
-
 	return fmt.Sprintf(`"%s"`, path)
 }
 

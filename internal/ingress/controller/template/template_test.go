@@ -331,6 +331,30 @@ func TestBuildLocation(t *testing.T) {
 	}
 }
 
+// An Exact path stays exact when the locations of the server are regexes (#10618).
+func TestBuildLocationExact(t *testing.T) {
+	exact := networking.PathTypeExact
+	loc := &ingress.Location{Path: "/admin/", PathType: &exact}
+
+	if got := buildLocation(loc, false); got != `= "/admin/"` {
+		t.Errorf("buildLocation(Exact) = %v, expected = \"/admin/\"", got)
+	}
+	if got := buildLocation(loc, true); got != `~* "^/admin/$"` {
+		t.Errorf("buildLocation(Exact, enforceRegex) = %v, expected ~* \"^/admin/$\"", got)
+	}
+
+	loc.ExactFromPrefix = true
+	if got := buildLocation(loc, true); got != `~* "^/admin/"` {
+		t.Errorf("buildLocation(Exact from Prefix, enforceRegex) = %v, expected ~* \"^/admin/\"", got)
+	}
+
+	loc.ExactFromPrefix = false
+	loc.PathType = &pathPrefix
+	if got := buildLocation(loc, true); got != `~* "^/admin/"` {
+		t.Errorf("buildLocation(Prefix, enforceRegex) = %v, expected ~* \"^/admin/\"", got)
+	}
+}
+
 func TestBuildProxyPass(t *testing.T) {
 	for k, tc := range tmplFuncTestcases {
 		loc := &ingress.Location{
