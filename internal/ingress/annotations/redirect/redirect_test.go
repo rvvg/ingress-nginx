@@ -251,6 +251,7 @@ func TestValidateRedirectURL(t *testing.T) {
 		"https://example.com/%4",
 		"https://example.com/%",
 		"https://example.com/%%41",
+		"https://example.com/$0",
 	}
 	for _, v := range invalid {
 		if err := validateRedirectURL(v); err == nil {

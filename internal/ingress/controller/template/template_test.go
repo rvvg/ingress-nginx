@@ -863,7 +863,7 @@ func TestTemplateRendersEscapedServerAliases(t *testing.T) {
 
 // A redirect that copies the decoded path into the Location header must reject requests with CR or LF in the path.
 func TestTemplateRendersRedirectCRLFGuard(t *testing.T) {
-	const guard = `if ($uri ~ "[\x0d\x0a]") {`
+	const guard = `if ($redirect_uri_has_crlf) {`
 
 	render := func(url string) string {
 		dat := mustReadTemplateConfig(t)
@@ -891,6 +891,9 @@ func TestTemplateRendersRedirectCRLFGuard(t *testing.T) {
 	}
 
 	out := render("https://example.com/$1$is_args$args")
+	if !strings.Contains(out, "map $uri $redirect_uri_has_crlf {") {
+		t.Fatalf("expected the map that detects CR and LF in the decoded path")
+	}
 	idx := strings.Index(out, guard)
 	if idx < 0 {
 		t.Fatalf("expected the CR/LF guard for a redirect with a regex capture")

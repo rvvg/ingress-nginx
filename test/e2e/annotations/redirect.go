@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/onsi/ginkgo/v2"
+	networking "k8s.io/api/networking/v1"
 
 	"k8s.io/ingress-nginx/test/e2e/framework"
 )
@@ -129,7 +130,7 @@ var _ = framework.DescribeAnnotation("permanent-redirect permanent-redirect-code
 
 		f.WaitForNginxServer(host,
 			func(server string) bool {
-				return strings.Contains(server, `if ($uri ~ "[\x0d\x0a]")`) &&
+				return strings.Contains(server, `if ($redirect_uri_has_crlf) {`) &&
 					strings.Contains(server, fmt.Sprintf("return 301 %s;", redirectURL))
 			})
 
@@ -145,6 +146,43 @@ var _ = framework.DescribeAnnotation("permanent-redirect permanent-redirect-code
 		ginkgo.By("sending a request with an encoded CR LF in the path")
 		f.HTTPTestClient().
 			GET(redirectPath+"/page\r\nSet-Cookie: injected=1").
+			WithHeader("Host", host).
+			Expect().
+			Status(http.StatusBadRequest).
+			Header("Set-Cookie").Empty()
+	})
+
+	ginkgo.It("should keep the regex captures of the location in a redirect", func() {
+		host := "redirect"
+		redirectURL := "http://redirect.example.com$1"
+
+		annotations := map[string]string{
+			"nginx.ingress.kubernetes.io/use-regex":          "true",
+			"nginx.ingress.kubernetes.io/permanent-redirect": redirectURL,
+		}
+
+		ing := framework.NewSingleIngress(host, "/capture(/.*)", host, f.Namespace, framework.EchoService, 80, annotations)
+		implementationSpecific := networking.PathTypeImplementationSpecific
+		ing.Spec.Rules[0].HTTP.Paths[0].PathType = &implementationSpecific
+		f.EnsureIngress(ing)
+
+		f.WaitForNginxServer(host,
+			func(server string) bool {
+				return strings.Contains(server, `if ($redirect_uri_has_crlf) {`) &&
+					strings.Contains(server, fmt.Sprintf("return 301 %s;", redirectURL))
+			})
+
+		ginkgo.By("sending a request that the location regex captures")
+		f.HTTPTestClient().
+			GET("/capture/some/page").
+			WithHeader("Host", host).
+			Expect().
+			Status(http.StatusMovedPermanently).
+			Header("Location").Equal("http://redirect.example.com/some/page")
+
+		ginkgo.By("sending a request with an encoded CR LF in the captured path")
+		f.HTTPTestClient().
+			GET("/capture/page\r\nSet-Cookie: injected=1").
 			WithHeader("Host", host).
 			Expect().
 			Status(http.StatusBadRequest).

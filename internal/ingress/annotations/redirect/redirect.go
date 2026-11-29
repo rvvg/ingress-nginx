@@ -211,7 +211,8 @@ func (r1 *Config) Equal(r2 *Config) bool {
 var redirectURLRegex = regexp.MustCompile("^[" + `\-\.\_\~a-zA-Z0-9\/:,?&=$%#+@!` + "]*$")
 
 // redirectVariableRegex matches the NGINX variables and regex captures referenced in a redirect URL.
-var redirectVariableRegex = regexp.MustCompile(`\$([0-9]|[A-Za-z_][A-Za-z0-9_]*)?`)
+// NGINX reads only "$1" to "$9" as captures: "$0" would be an unknown variable.
+var redirectVariableRegex = regexp.MustCompile(`\$([1-9]|[A-Za-z_][A-Za-z0-9_]*)?`)
 
 // redirectVariables are the NGINX variables allowed in a redirect URL. An unknown variable would make
 // "nginx -t" fail and block the configuration of every Ingress, so variables are checked against this list.
@@ -258,11 +259,12 @@ func validateRedirectURL(s string) error {
 
 // UsesDecodedPath reports whether the redirect URL references a variable that holds the percent-decoded request
 // path: $uri, $document_uri or a regex capture. A decoded path can contain CR and LF, which NGINX would copy into
-// the Location header, so the template rejects such requests before the redirect.
+// the Location header, so the template rejects such requests before the redirect. The captures come from regexes
+// matched against the decoded path, so checking $uri covers them.
 func UsesDecodedPath(s string) bool {
 	for _, m := range redirectVariableRegex.FindAllStringSubmatch(s, -1) {
 		name := m[1]
-		if name == "uri" || name == "document_uri" || (len(name) == 1 && name[0] >= '0' && name[0] <= '9') {
+		if name == "uri" || name == "document_uri" || (len(name) == 1 && name[0] >= '1' && name[0] <= '9') {
 			return true
 		}
 	}
@@ -270,7 +272,7 @@ func UsesDecodedPath(s string) bool {
 }
 
 func isAllowedRedirectVariable(name string) bool {
-	if len(name) == 1 && name[0] >= '0' && name[0] <= '9' {
+	if len(name) == 1 && name[0] >= '1' && name[0] <= '9' {
 		return true
 	}
 	if redirectVariables[name] {
