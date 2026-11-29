@@ -943,6 +943,7 @@ func (s *k8sStore) syncIngress(ing *networkingv1.Ingress) {
 	if s.backendConfig.AnnotationValueWordBlocklist != "" {
 		if err := checkBadAnnotationValue(copyIng.Annotations, s.backendConfig.AnnotationValueWordBlocklist); err != nil {
 			klog.Warningf("skipping ingress %s: %s", key, err)
+			s.recorder.Eventf(ing, corev1.EventTypeWarning, "AnnotationValidationFailed", "Ingress ignored because of an invalid annotation: %v", err)
 			return
 		}
 	}
@@ -966,7 +967,10 @@ func (s *k8sStore) syncIngress(ing *networkingv1.Ingress) {
 
 	parsed, err := s.annotations.Extract(ing)
 	if err != nil {
-		klog.Error(err)
+		// The Ingress is left out of the configuration. Report it on the Ingress, as the log line alone
+		// leaves users wondering why their Ingress has no effect.
+		klog.ErrorS(err, "Ignoring ingress because of an invalid annotation", "ingress", klog.KObj(ing))
+		s.recorder.Eventf(ing, corev1.EventTypeWarning, "AnnotationValidationFailed", "Ingress ignored because of an invalid annotation: %v", err)
 		return
 	}
 	if parsed.Denied != nil {
