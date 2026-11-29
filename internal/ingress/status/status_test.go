@@ -796,3 +796,46 @@ func TestRunningAddressesWithPodsInDifferentZones(t *testing.T) {
 		t.Errorf("expected multiple pods to be detected")
 	}
 }
+
+// On a chart upgrade the new pods differ from the old leader in the revision, chart and version labels. The old
+// leader must still see them on shutdown, otherwise it removes the addresses from every Ingress (#10475, #11087).
+func TestIsRunningMultiplePodsAcrossChartUpgrade(t *testing.T) {
+	controllerPod := func(name, hash, chart, version string) *apiv1.Pod {
+		return &apiv1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      name,
+				Namespace: apiv1.NamespaceDefault,
+				Labels: map[string]string{
+					"app.kubernetes.io/name":      "ingress-nginx",
+					"app.kubernetes.io/instance":  "ingress-nginx",
+					"app.kubernetes.io/component": "controller",
+					"app.kubernetes.io/version":   version,
+					"helm.sh/chart":               chart,
+					"pod-template-hash":           hash,
+				},
+			},
+		}
+	}
+
+	leader := controllerPod("old-leader", "rev1", "ingress-nginx-4.15.1-nginx-1.31.9", "1.15.1-nginx-1.31.9")
+	upgraded := controllerPod("upgraded", "rev2", "ingress-nginx-4.15.1-nginx-1.31.10", "1.15.1-nginx-1.31.10")
+	otherRelease := controllerPod("other-release", "rev3", "ingress-nginx-4.15.1-nginx-1.31.9", "1.15.1-nginx-1.31.9")
+	otherRelease.Labels["app.kubernetes.io/instance"] = "ingress-nginx-internal"
+
+	k8s.IngressPodDetails = &k8s.PodInfo{ObjectMeta: leader.ObjectMeta}
+
+	alone := statusSync{Config: Config{Client: testclient.NewSimpleClientset(leader, otherRelease)}}
+	if alone.isRunningMultiplePods() {
+		t.Errorf("expected the pod of another release not to be counted")
+	}
+
+	withUpgraded := statusSync{Config: Config{Client: testclient.NewSimpleClientset(leader, upgraded, otherRelease)}}
+	if !withUpgraded.isRunningMultiplePods() {
+		t.Errorf("expected the upgraded pod of the same release to be counted")
+	}
+
+	selector := podSelectorLabels(false)
+	if selector["helm.sh/chart"] == "" || selector["app.kubernetes.io/version"] == "" || selector["pod-template-hash"] == "" {
+		t.Errorf("expected the revision labels to be kept without withoutRevision, got %v", selector)
+	}
+}
