@@ -202,8 +202,9 @@ func (i *Informer) Run(stopCh chan struct{}) {
 	handlersStart := time.Now()
 	if !cache.WaitForCacheSync(stopCh, i.handlersSynced...) {
 		runtime.HandleError(fmt.Errorf("stopped before the event handlers processed the initial list"))
+	} else {
+		klog.InfoS("Event handlers processed the initial list", "duration", time.Since(handlersStart))
 	}
-	klog.InfoS("Event handlers processed the initial list", "duration", time.Since(handlersStart))
 
 	// in big clusters, deltas can keep arriving even after HasSynced
 	// functions have returned 'true'
@@ -225,8 +226,9 @@ func (i *Informer) Run(stopCh chan struct{}) {
 	ingressStart := time.Now()
 	if i.ingressHandlerSynced != nil && !cache.WaitForCacheSync(stopCh, i.ingressHandlerSynced) {
 		runtime.HandleError(fmt.Errorf("stopped before the ingress event handler processed the initial list"))
+	} else {
+		klog.InfoS("Ingress event handler processed the initial list", "duration", time.Since(ingressStart))
 	}
-	klog.InfoS("Ingress event handler processed the initial list", "duration", time.Since(ingressStart))
 }
 
 // k8sStore internal Storer implementation using informers and thread safe stores

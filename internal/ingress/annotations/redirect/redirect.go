@@ -259,8 +259,9 @@ func validateRedirectURL(s string) error {
 
 // UsesDecodedPath reports whether the redirect URL references a variable that holds the percent-decoded request
 // path: $uri, $document_uri or a regex capture. A decoded path can contain CR and LF, which NGINX would copy into
-// the Location header, so the template rejects such requests before the redirect. The captures come from regexes
-// matched against the decoded path, so checking $uri covers them.
+// the Location header, so the template rejects such requests before the redirect. The captures come from the
+// location regex or a rewrite in the same location, both matched against the decoded path, so checking $uri at the
+// redirect covers them.
 func UsesDecodedPath(s string) bool {
 	for _, m := range redirectVariableRegex.FindAllStringSubmatch(s, -1) {
 		name := m[1]
