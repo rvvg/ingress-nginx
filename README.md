@@ -2,7 +2,7 @@
 
 This repository is a maintained build of [kubernetes/ingress-nginx](https://github.com/kubernetes/ingress-nginx)
 `controller-v1.15.1` / chart `4.15.1`. The upstream project is retired and archived (see [below](#retiring)).
-This repository is not affiliated with the Kubernetes project.
+This repository is not affiliated with the Kubernetes project. It stays a drop-in replacement for `controller-v1.15.1`.
 
 The controller code differs from upstream only by the bug fixes listed in [Behavior changes](#behavior-changes).
 The NGINX base image is updated to NGINX 1.31.10 (mainline) with the patch set and Lua modules from
@@ -10,6 +10,18 @@ The NGINX base image is updated to NGINX 1.31.10 (mainline) with the patch set a
 NGINX mainline version that OpenResty is based on: upstream used 1.21.6, 1.25.x and 1.27.1, all of which were mainline.
 
 ## Versions
+
+The upstream project will not publish another release, so from v1.15.2 on, versions are releases of this repository:
+
+| Change                                                   | Version change                 | Example                    |
+| -------------------------------------------------------- | ------------------------------ | -------------------------- |
+| Bug fixes in the controller code                         | patch version (`1.15.x`)       | `v1.15.2-nginx-1.31.10`    |
+| New NGINX version                                        | `-nginx-<version>` suffix      | `v1.15.2-nginx-1.31.11`    |
+| Rebuild only (Go, dependencies, security fixes)          | `-rN` suffix                   | `v1.15.2-nginx-1.31.10-r1` |
+
+The chart version follows the controller version as in upstream (`4.15.x` for `1.15.x`), with the same suffixes.
+There is no upstream v1.15.2: the changes since `controller-v1.15.1` are listed in [Behavior changes](#behavior-changes)
+and in the [releases](https://github.com/rvvg/ingress-nginx/releases).
 
 Kubernetes 1.36 (v1.36.4) and 1.37 (v1.37.0) are added to the CI matrix on top of the upstream 1.31–1.35: the full
 kind e2e suite (regular and chroot) and the chart tests pass on every version in the range.
@@ -329,10 +341,10 @@ Locally (Docker, single architecture):
 
 ```console
 # NGINX base image
-docker build --platform linux/amd64 -t <registry>/nginx:v2.3.1 images/nginx/rootfs
+docker build --platform linux/amd64 -t <registry>/nginx:v2.3.3 images/nginx/rootfs
 
 # Controller on top of it
-make build image image-chroot ARCH=amd64 TAG=<tag> REGISTRY=<registry> BASE_IMAGE=<registry>/nginx:v2.3.1
+make build image image-chroot ARCH=amd64 TAG=<tag> REGISTRY=<registry> BASE_IMAGE=<registry>/nginx:v2.3.3
 ```
 
 CI:
@@ -341,7 +353,8 @@ CI:
   image and the controller in the job and runs the kind e2e suite against Kubernetes 1.31–1.37, including chroot and chart tests.
 - Release: run the `Release (GHCR)` workflow manually from `main` (`gh workflow run release-ghcr.yaml`). It builds on native
   amd64 and arm64 runners and reuses an existing base image tag unless `rebuild-base` is set. It refuses to overwrite an existing
-  controller tag unless `force` is set. Use the `revision` input to publish `-rN` builds without an NGINX version change.
+  controller tag unless `force` is set. Use the `revision` input to publish `-rN` builds without an NGINX version change;
+  for bug fixes in the controller code, bump `appVersion` and `version` in `Chart.yaml` instead (see [Versions](#versions)).
   `chart-only` republishes just the chart (same version) and the release notes for already published images.
 
 Versions are derived from the repository: `images/nginx/TAG` for the base image, and `Chart.yaml` `appVersion` / `version`
