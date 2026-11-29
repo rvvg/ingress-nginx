@@ -18,6 +18,7 @@ package status
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -25,7 +26,9 @@ import (
 	apiv1 "k8s.io/api/core/v1"
 	networking "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	testclient "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"k8s.io/ingress-nginx/internal/ingress/controller/ingressclass"
 	"k8s.io/ingress-nginx/internal/k8s"
@@ -293,9 +296,10 @@ func TestStatusActions(t *testing.T) {
 		UpdateStatusOnShutdown: true,
 	}
 
+	// The details of the pod named by POD_NAME, as GetIngressPod fills them.
 	k8s.IngressPodDetails = &k8s.PodInfo{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "foo_base_pod",
+			Name:      "foo1",
 			Namespace: apiv1.NamespaceDefault,
 			Labels: map[string]string{
 				"label_sig": "foo_pod",
@@ -837,5 +841,53 @@ func TestIsRunningMultiplePodsAcrossChartUpgrade(t *testing.T) {
 	selector := podSelectorLabels(false)
 	if selector["helm.sh/chart"] == "" || selector["app.kubernetes.io/version"] == "" || selector["pod-template-hash"] == "" {
 		t.Errorf("expected the revision labels to be kept without withoutRevision, got %v", selector)
+	}
+}
+
+// Only the other pods that can take over the status count: a pod that is being deleted or has stopped does not.
+// When the pods cannot be listed, the status must be kept.
+func TestIsRunningMultiplePodsIgnoresStoppedPods(t *testing.T) {
+	controllerPod := func(name string) *apiv1.Pod {
+		return &apiv1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      name,
+				Namespace: apiv1.NamespaceDefault,
+				Labels:    map[string]string{"app.kubernetes.io/name": "ingress-nginx"},
+			},
+			Status: apiv1.PodStatus{Phase: apiv1.PodRunning},
+		}
+	}
+
+	leader := controllerPod("leader")
+	now := metav1.Now()
+	leader.DeletionTimestamp = &now
+	k8s.IngressPodDetails = &k8s.PodInfo{ObjectMeta: leader.ObjectMeta}
+
+	terminating := controllerPod("terminating")
+	terminating.DeletionTimestamp = &now
+	failed := controllerPod("failed")
+	failed.Status.Phase = apiv1.PodFailed
+	succeeded := controllerPod("succeeded")
+	succeeded.Status.Phase = apiv1.PodSucceeded
+	pending := controllerPod("pending")
+	pending.Status.Phase = apiv1.PodPending
+
+	alone := statusSync{Config: Config{Client: testclient.NewSimpleClientset(leader, terminating, failed, succeeded)}}
+	if alone.isRunningMultiplePods() {
+		t.Errorf("expected terminating and stopped pods not to be counted")
+	}
+
+	withPending := statusSync{Config: Config{Client: testclient.NewSimpleClientset(leader, terminating, pending)}}
+	if !withPending.isRunningMultiplePods() {
+		t.Errorf("expected a starting pod to be counted")
+	}
+
+	client := testclient.NewSimpleClientset(leader)
+	client.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, fmt.Errorf("API server unavailable")
+	})
+	listError := statusSync{Config: Config{Client: client}}
+	if !listError.isRunningMultiplePods() {
+		t.Errorf("expected other pods to be assumed when the pods cannot be listed")
 	}
 }
