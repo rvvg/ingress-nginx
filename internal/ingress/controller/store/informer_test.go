@@ -42,12 +42,12 @@ func TestInformerRunWaitsForEventHandlers(t *testing.T) {
 	objects := make([]runtime.Object, 0, ingresses+secrets)
 	for i := 0; i < ingresses; i++ {
 		objects = append(objects, &networking.Ingress{
-			ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("ingress-%d", i), Namespace: "default"},
+			ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("ingress-%d", i), Namespace: metav1.NamespaceDefault},
 		})
 	}
 	for i := 0; i < secrets; i++ {
 		objects = append(objects, &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("secret-%d", i), Namespace: "default"},
+			ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("secret-%d", i), Namespace: metav1.NamespaceDefault},
 		})
 	}
 

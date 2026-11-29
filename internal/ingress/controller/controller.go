@@ -350,12 +350,12 @@ func (n *NGINXController) CheckIngress(ing *networking.Ingress) error {
 	// Do not attempt to validate an ingress that's not meant to be controlled by the current instance of the controller.
 	if ingressClass, err := n.store.GetIngressClass(ing, n.cfg.IngressClassConfiguration); ingressClass == "" {
 		// The webhook receives the Ingresses of every class, so this is the normal case for other controllers.
-		klog.V(2).Infof("ignoring ingress %v in %v based on annotation %v: %v", ing.Name, ing.ObjectMeta.Namespace, ingressClass, err)
+		klog.V(2).Infof("ignoring ingress %v in %v based on annotation %v: %v", ing.Name, ing.Namespace, ingressClass, err)
 		return nil
 	}
 
-	if n.cfg.Namespace != "" && ing.ObjectMeta.Namespace != n.cfg.Namespace {
-		klog.V(2).Infof("ignoring ingress %v in namespace %v different from the namespace watched %s", ing.Name, ing.ObjectMeta.Namespace, n.cfg.Namespace)
+	if n.cfg.Namespace != "" && ing.Namespace != n.cfg.Namespace {
+		klog.V(2).Infof("ignoring ingress %v in namespace %v different from the namespace watched %s", ing.Name, ing.Namespace, n.cfg.Namespace)
 		return nil
 	}
 

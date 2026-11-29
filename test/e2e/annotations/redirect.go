@@ -28,6 +28,8 @@ import (
 	"k8s.io/ingress-nginx/test/e2e/framework"
 )
 
+const useRegexAnnotation = "nginx.ingress.kubernetes.io/use-regex"
+
 var _ = framework.DescribeAnnotation("permanent-redirect permanent-redirect-code", func() {
 	f := framework.NewDefaultFramework("redirect")
 
@@ -157,7 +159,7 @@ var _ = framework.DescribeAnnotation("permanent-redirect permanent-redirect-code
 		redirectURL := "http://redirect.example.com$1"
 
 		annotations := map[string]string{
-			"nginx.ingress.kubernetes.io/use-regex":          "true",
+			useRegexAnnotation: enableAnnotation,
 			"nginx.ingress.kubernetes.io/permanent-redirect": redirectURL,
 		}
 

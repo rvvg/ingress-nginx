@@ -72,7 +72,7 @@ func TestSyncIngressReportsInvalidAnnotation(t *testing.T) {
 				backendConfig: ngx_config.Configuration{AnnotationValueWordBlocklist: tc.blocklist},
 			}
 			s.syncIngress(&networking.Ingress{
-				ObjectMeta: metav1.ObjectMeta{Name: "demo", Namespace: "default", Annotations: tc.annotations},
+				ObjectMeta: metav1.ObjectMeta{Name: "invalid-annotation", Namespace: metav1.NamespaceDefault, Annotations: tc.annotations},
 			})
 
 			select {

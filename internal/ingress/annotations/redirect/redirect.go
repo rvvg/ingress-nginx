@@ -208,7 +208,7 @@ func (r1 *Config) Equal(r2 *Config) bool {
 // redirectURLRegex allows the URL characters plus "$" for NGINX variables and regex captures, "%" for percent
 // encoding, "#" for fragments and "+", "@", "!". Spaces, quotes, ";", "{" and "}" stay forbidden: the URL is written
 // unquoted into the "return" directive, so they would break the configuration.
-var redirectURLRegex = regexp.MustCompile("^[" + `\-\.\_\~a-zA-Z0-9\/:,?&=$%#+@!` + "]*$")
+var redirectURLRegex = regexp.MustCompile(`^[\-.\_\~a-zA-Z0-9/:,?&=$%#+@!]*$`)
 
 // redirectVariableRegex matches the NGINX variables and regex captures referenced in a redirect URL.
 // NGINX reads only "$1" to "$9" as captures: "$0" would be an unknown variable.
