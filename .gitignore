@@ -54,6 +54,9 @@ build/images/nginx/aws.tfvars
 build/images/nginx/env.tfvars
 
 images/fastcgi-helloserver/rootfs/fastcgi-helloserver
+images/custom-error-pages/rootfs/custom-error-pages
+images/ext-auth-example-authsvc/rootfs/ext-auth-example-authsvc
+images/go-grpc-greeter-server/rootfs/go-grpc-greeter-server
 
 cmd/plugin/release/ingress-nginx.yaml
 cmd/plugin/release/*.tar.gz
