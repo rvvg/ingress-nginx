@@ -86,8 +86,16 @@ Template ([`rootfs/etc/nginx/template/nginx.tmpl`](rootfs/etc/nginx/template/ngi
   `if ($redirect_uri_has_crlf) { return 400; }`, because NGINX copies a percent-decoded CR or LF from the path into the
   `Location` header. The variable comes from a `map $uri` at the `http` level: a regex in the `if` itself would reset
   the captures of the location regex. A custom `nginx.tmpl` needs both the `map` and the `if` to get this protection.
+- Since v1.15.3: the `app-root` redirect goes to `https://$host<app-root>` directly when the location redirects HTTP to
+  HTTPS (`force-ssl-redirect`, or `ssl-redirect` with a certificate for every name of the server). Upstream redirected
+  a plain HTTP request to `http://host<app-root>` first and only then to HTTPS
+  ([#6340](https://github.com/kubernetes/ingress-nginx/issues/6340)).
+- Since v1.15.3: when `use-regex` or `rewrite-target` on any Ingress of a host turns all its locations into regexes, a
+  path with `pathType: Exact` is rendered as `~* "^<path>$"` and matches only the whole path. Upstream rendered it as
+  `~* "^<path>"`, which matched as a prefix. The exact match that the controller adds for a `Prefix` path still matches
+  as a prefix, as before ([#10618](https://github.com/kubernetes/ingress-nginx/issues/10618)).
 
-Annotations ([`internal/ingress/annotations/redirect/redirect.go`](internal/ingress/annotations/redirect/redirect.go)):
+Annotations ([`internal/ingress/annotations/`](internal/ingress/annotations/)):
 
 - `permanent-redirect` and `temporal-redirect` accept regex captures, a list of NGINX variables, percent-encoded
   characters, `#`, `+`, `@` and `!` ([#12709](https://github.com/kubernetes/ingress-nginx/issues/12709),
@@ -101,6 +109,10 @@ Annotations ([`internal/ingress/annotations/redirect/redirect.go`](internal/ingr
   URL with Go's `url.Parse`. As in upstream, when a `temporal-redirect` fails this check, the redirect annotations of
   the Ingress (`temporal-redirect`, `permanent-redirect`, `from-to-www-redirect`, `relative-redirects`) are ignored
   and the location proxies to the backend.
+- Since v1.15.3: `proxy-ssl-name` and `proxy-ssl-server-name` apply without `proxy-ssl-secret`, for example to send an
+  SNI name to an HTTPS backend that needs no client certificate. Upstream ignored them without the secret
+  ([#6728](https://github.com/kubernetes/ingress-nginx/issues/6728)). A change of `proxy-ssl-name` alone, or of the
+  path type of a path, now updates the configuration; upstream missed both.
 
 Ingress handling ([`internal/ingress/controller/store/store.go`](internal/ingress/controller/store/store.go)):
 
