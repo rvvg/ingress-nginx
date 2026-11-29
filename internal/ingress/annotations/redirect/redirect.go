@@ -19,7 +19,6 @@ package redirect
 import (
 	"fmt"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 
@@ -234,10 +233,20 @@ var redirectVariables = map[string]bool{
 // redirectVariablePrefixes are the prefixes of the NGINX variables that exist for any suffix.
 var redirectVariablePrefixes = []string{"arg_", "cookie_", "http_"}
 
+// invalidPercentEncodingRegex matches a "%" that is not followed by two hexadecimal digits.
+var invalidPercentEncodingRegex = regexp.MustCompile(`%([^0-9A-Fa-f]|.[^0-9A-Fa-f]|.?$)`)
+
 // validateRedirectURL validates the value of the permanent-redirect and temporal-redirect annotations.
 func validateRedirectURL(s string) error {
 	if !redirectURLRegex.MatchString(s) {
 		return fmt.Errorf("value %s is invalid", s)
+	}
+	// NGINX reads a "#" at the start of a word as a comment, which would break the "return" directive.
+	if strings.HasPrefix(s, "#") {
+		return fmt.Errorf("value %s must not start with #", s)
+	}
+	if invalidPercentEncodingRegex.MatchString(s) {
+		return fmt.Errorf("value %s has a %% that is not followed by two hexadecimal digits", s)
 	}
 	for _, m := range redirectVariableRegex.FindAllStringSubmatch(s, -1) {
 		if !isAllowedRedirectVariable(m[1]) {
@@ -245,6 +254,19 @@ func validateRedirectURL(s string) error {
 		}
 	}
 	return nil
+}
+
+// UsesDecodedPath reports whether the redirect URL references a variable that holds the percent-decoded request
+// path: $uri, $document_uri or a regex capture. A decoded path can contain CR and LF, which NGINX would copy into
+// the Location header, so the template rejects such requests before the redirect.
+func UsesDecodedPath(s string) bool {
+	for _, m := range redirectVariableRegex.FindAllStringSubmatch(s, -1) {
+		name := m[1]
+		if name == "uri" || name == "document_uri" || (len(name) == 1 && name[0] >= '0' && name[0] <= '9') {
+			return true
+		}
+	}
+	return false
 }
 
 func isAllowedRedirectVariable(name string) bool {
@@ -262,21 +284,16 @@ func isAllowedRedirectVariable(name string) bool {
 	return false
 }
 
+// redirectSchemeRegex matches the scheme of an absolute temporal-redirect URL: an http scheme, as accepted
+// before NGINX variables were allowed, or the scheme of the request, as in "$scheme://example.com$request_uri".
+var redirectSchemeRegex = regexp.MustCompile(`^(\$scheme|(?i:http)[A-Za-z0-9+.-]*):`)
+
+// isValidURL checks that a temporal-redirect URL is absolute with an http scheme. The rest of the URL is not
+// parsed: it may contain NGINX variables, as in "http://example.com:$server_port".
 func isValidURL(s string) error {
-	// The scheme of the request, as in "$scheme://example.com$request_uri".
-	if strings.HasPrefix(s, "$scheme://") {
-		return nil
+	if !redirectSchemeRegex.MatchString(s) {
+		return errors.Errorf("only absolute http and https URLs are valid (%v)", s)
 	}
-
-	u, err := url.Parse(s)
-	if err != nil {
-		return err
-	}
-
-	if !strings.HasPrefix(u.Scheme, "http") {
-		return errors.Errorf("only http and https are valid protocols (%v)", u.Scheme)
-	}
-
 	return nil
 }
 

@@ -38,6 +38,7 @@ import (
 	"k8s.io/ingress-nginx/internal/ingress/annotations/modsecurity"
 	"k8s.io/ingress-nginx/internal/ingress/annotations/opentelemetry"
 	"k8s.io/ingress-nginx/internal/ingress/annotations/ratelimit"
+	"k8s.io/ingress-nginx/internal/ingress/annotations/redirect"
 	"k8s.io/ingress-nginx/internal/ingress/annotations/rewrite"
 	"k8s.io/ingress-nginx/internal/ingress/controller/config"
 	"k8s.io/ingress-nginx/internal/nginx"
@@ -857,6 +858,49 @@ func TestTemplateRendersEscapedServerAliases(t *testing.T) {
 	}
 	if !strings.Contains(out, `"foo\"bar"`) {
 		t.Fatalf("expected quotes in server-alias to be escaped")
+	}
+}
+
+// A redirect that copies the decoded path into the Location header must reject requests with CR or LF in the path.
+func TestTemplateRendersRedirectCRLFGuard(t *testing.T) {
+	const guard = `if ($uri ~ "[\x0d\x0a]") {`
+
+	render := func(url string) string {
+		dat := mustReadTemplateConfig(t)
+		if len(dat.Servers) == 0 || len(dat.Servers[0].Locations) == 0 {
+			t.Fatalf("test/data/config.json must contain at least one server and one location")
+		}
+
+		loc := *dat.Servers[0].Locations[0]
+		loc.Redirect = redirect.Config{URL: url, Code: 301}
+		srv := *dat.Servers[0]
+		srv.Hostname = "redirect.test"
+		srv.Aliases = nil
+		srv.Locations = []*ingress.Location{&loc}
+		dat.Servers = []*ingress.Server{&srv}
+
+		ngxTpl, err := NewTemplate(nginx.TemplatePath)
+		if err != nil {
+			t.Fatalf("invalid NGINX template: %v", err)
+		}
+		rt, err := ngxTpl.Write(&dat)
+		if err != nil {
+			t.Fatalf("invalid NGINX template: %v", err)
+		}
+		return string(rt)
+	}
+
+	out := render("https://example.com/$1$is_args$args")
+	idx := strings.Index(out, guard)
+	if idx < 0 {
+		t.Fatalf("expected the CR/LF guard for a redirect with a regex capture")
+	}
+	if ret := strings.Index(out, "return 301 https://example.com/$1$is_args$args;"); ret < idx {
+		t.Errorf("expected the CR/LF guard before the redirect")
+	}
+
+	if out := render("https://example.com$request_uri"); strings.Contains(out, guard) {
+		t.Errorf("expected no CR/LF guard for a redirect without the decoded path")
 	}
 }
 

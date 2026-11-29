@@ -589,7 +589,11 @@ The URL of `permanent-redirect` and `temporal-redirect` may contain regex captur
 variables: `$args`, `$document_uri`, `$host`, `$http_host`, `$is_args`, `$query_string`, `$request_method`,
 `$request_uri`, `$scheme`, `$server_name`, `$server_port`, `$uri` and any `$arg_*`, `$cookie_*` or `$http_*` variable.
 For example `nginx.ingress.kubernetes.io/permanent-redirect: https://www.example.com$request_uri` keeps the path and
-the query string. Percent-encoded characters, `#`, `+`, `@` and `!` are allowed; spaces, quotes, `;`, `{` and `}` are not.
+the query string. Percent-encoded characters (`%` followed by two hexadecimal digits), `#`, `+`, `@` and `!` are
+allowed; spaces, quotes, `;`, `{` and `}` are not, and the URL must not start with `#`. The URL of `temporal-redirect`
+must be absolute: it starts with an `http` or `https` scheme or with `$scheme://`. `permanent-redirect` also accepts a
+relative URL. When the URL contains `$uri`, `$document_uri` or a regex capture, requests whose decoded path contains a
+CR or LF character are answered with `400`, because NGINX would copy these characters into the `Location` header.
 
 ### SSL Passthrough
 

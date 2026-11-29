@@ -226,6 +226,8 @@ func TestValidateRedirectURL(t *testing.T) {
 		"/backoffice/#/ext/bopl/licensee/frontend/new/#/decommissioned",
 		"https://example.com/?a=$arg_lang&ref=$http_referer",
 		"https://user@example.com/+path!",
+		"http://example.com:$server_port/%2Fa%c3%A9",
+		"https://example.com/#fragment",
 	}
 	for _, v := range valid {
 		if err := validateRedirectURL(v); err != nil {
@@ -244,6 +246,11 @@ func TestValidateRedirectURL(t *testing.T) {
 		"https://example.com/$unknown_variable",
 		"https://example.com/$http_",
 		"https://example.com/{x}",
+		"#/fragment",
+		"https://example.com/%zz",
+		"https://example.com/%4",
+		"https://example.com/%",
+		"https://example.com/%%41",
 	}
 	for _, v := range invalid {
 		if err := validateRedirectURL(v); err == nil {
@@ -252,11 +259,45 @@ func TestValidateRedirectURL(t *testing.T) {
 	}
 }
 
-func TestIsValidURLWithSchemeVariable(t *testing.T) {
-	if err := isValidURL("$scheme://example.com$request_uri"); err != nil {
-		t.Errorf("expected $scheme URL to be valid: %v", err)
+func TestIsValidURLWithVariables(t *testing.T) {
+	valid := []string{
+		"$scheme://example.com$request_uri",
+		"http://example.com:$server_port/path",
+		"https://example.com/%zz",
+		"HTTPS://example.com",
 	}
-	if err := isValidURL("ftp://example.com"); err == nil {
-		t.Errorf("expected ftp URL to be invalid")
+	for _, v := range valid {
+		if err := isValidURL(v); err != nil {
+			t.Errorf("expected %q to be valid: %v", v, err)
+		}
+	}
+
+	invalid := []string{
+		"ftp://example.com",
+		"/relative/path",
+		"$host/path",
+		"example.com",
+	}
+	for _, v := range invalid {
+		if err := isValidURL(v); err == nil {
+			t.Errorf("expected %q to be invalid", v)
+		}
+	}
+}
+
+func TestUsesDecodedPath(t *testing.T) {
+	tests := map[string]bool{
+		"https://example.com":                      false,
+		"https://example.com$request_uri":          false,
+		"https://example.com/?a=$arg_uri&b=$args":  false,
+		"https://example.com$uri":                  true,
+		"https://example.com$document_uri$is_args": true,
+		"https://example.com/$1/page":              true,
+		"https://$host/$2":                         true,
+	}
+	for url, expected := range tests {
+		if got := UsesDecodedPath(url); got != expected {
+			t.Errorf("UsesDecodedPath(%q) = %v, expected %v", url, got, expected)
+		}
 	}
 }

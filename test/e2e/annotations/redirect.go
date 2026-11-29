@@ -114,4 +114,40 @@ var _ = framework.DescribeAnnotation("permanent-redirect permanent-redirect-code
 			Status(http.StatusMovedPermanently).
 			Header("Location").Equal("http://redirect.example.com/something/page?a=b")
 	})
+
+	ginkgo.It("should reject a CR or LF in the decoded path of a redirect", func() {
+		host := "redirect"
+		redirectPath := "/something"
+		redirectURL := "http://redirect.example.com$uri$is_args$args"
+
+		annotations := map[string]string{
+			"nginx.ingress.kubernetes.io/permanent-redirect": redirectURL,
+		}
+
+		ing := framework.NewSingleIngress(host, redirectPath, host, f.Namespace, framework.EchoService, 80, annotations)
+		f.EnsureIngress(ing)
+
+		f.WaitForNginxServer(host,
+			func(server string) bool {
+				return strings.Contains(server, `if ($uri ~ "[\x0d\x0a]")`) &&
+					strings.Contains(server, fmt.Sprintf("return 301 %s;", redirectURL))
+			})
+
+		ginkgo.By("sending a request without CR or LF")
+		f.HTTPTestClient().
+			GET(redirectPath+"/page").
+			WithHeader("Host", host).
+			Expect().
+			Status(http.StatusMovedPermanently).
+			Header("Location").Equal("http://redirect.example.com/something/page")
+
+		// The client percent-encodes the path, so the request line carries "%0D%0A".
+		ginkgo.By("sending a request with an encoded CR LF in the path")
+		f.HTTPTestClient().
+			GET(redirectPath+"/page\r\nSet-Cookie: injected=1").
+			WithHeader("Host", host).
+			Expect().
+			Status(http.StatusBadRequest).
+			Header("Set-Cookie").Empty()
+	})
 })
