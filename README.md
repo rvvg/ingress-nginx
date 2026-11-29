@@ -16,8 +16,8 @@ kind e2e suite (regular and chroot) and the chart tests pass on every version in
 
 | Component                 | Upstream v1.15.1 | This build             |
 | ------------------------- | ---------------- | ---------------------- |
-| Controller image tag      | v1.15.1          | v1.15.1-nginx-1.31.9    |
-| Helm chart version        | 4.15.1           | 4.15.1-nginx-1.31.9     |
+| Controller image tag      | v1.15.1          | v1.15.1-nginx-1.31.10   |
+| Helm chart version        | 4.15.1           | 4.15.1-nginx-1.31.10    |
 | NGINX base image tag      | v2.2.8           | v2.3.3                |
 | NGINX                     | 1.27.1           | 1.31.10               |
 | OpenResty patch set       | 1.27.1.2         | 1.31.9.1              |
@@ -99,9 +99,9 @@ Published by [`.github/workflows/release-ghcr.yaml`](.github/workflows/release-g
 | Artifact          | Reference                                                    |
 | ----------------- | ------------------------------------------------------------ |
 | NGINX base image  | `ghcr.io/rvvg/ingress-nginx/nginx:v2.3.1`                    |
-| Controller        | `ghcr.io/rvvg/ingress-nginx/controller:v1.15.1-nginx-1.31.9` |
-| Controller chroot | `ghcr.io/rvvg/ingress-nginx/controller-chroot:v1.15.1-nginx-1.31.9` |
-| Helm chart (OCI)  | `oci://ghcr.io/rvvg/charts/ingress-nginx`, version `4.15.1-nginx-1.31.9` |
+| Controller        | `ghcr.io/rvvg/ingress-nginx/controller:v1.15.1-nginx-1.31.10` |
+| Controller chroot | `ghcr.io/rvvg/ingress-nginx/controller-chroot:v1.15.1-nginx-1.31.10` |
+| Helm chart (OCI)  | `oci://ghcr.io/rvvg/charts/ingress-nginx`, version `4.15.1-nginx-1.31.10` |
 
 The published chart pins `controller.image.{registry,tag,digest,digestChroot}` to the images above. The other images
 (`kube-webhook-certgen`, `defaultbackend`) still default to `registry.k8s.io`. `values.yaml` in this repository keeps
@@ -117,15 +117,15 @@ version is required to pick a release.
 Inspect the chart:
 
 ```console
-helm show chart  oci://ghcr.io/rvvg/charts/ingress-nginx --version 4.15.1-nginx-1.31.9
-helm show values oci://ghcr.io/rvvg/charts/ingress-nginx --version 4.15.1-nginx-1.31.9 > values.yaml
+helm show chart  oci://ghcr.io/rvvg/charts/ingress-nginx --version 4.15.1-nginx-1.31.10
+helm show values oci://ghcr.io/rvvg/charts/ingress-nginx --version 4.15.1-nginx-1.31.10 > values.yaml
 ```
 
 Install or upgrade, optionally with your own values (the controller image is already set by the chart):
 
 ```console
 helm upgrade --install ingress-nginx oci://ghcr.io/rvvg/charts/ingress-nginx \
-  --version 4.15.1-nginx-1.31.9 \
+  --version 4.15.1-nginx-1.31.10 \
   --namespace ingress-nginx --create-namespace \
   -f values.yaml
 ```
@@ -140,7 +140,7 @@ kubectl -n ingress-nginx get deploy ingress-nginx-controller \
 Download the chart package, e.g. for an air-gapped install or to vendor it:
 
 ```console
-helm pull oci://ghcr.io/rvvg/charts/ingress-nginx --version 4.15.1-nginx-1.31.9   # ingress-nginx-4.15.1-nginx-1.31.9.tgz
+helm pull oci://ghcr.io/rvvg/charts/ingress-nginx --version 4.15.1-nginx-1.31.10   # ingress-nginx-4.15.1-nginx-1.31.10.tgz
 ```
 
 As a dependency of an umbrella chart (`Chart.yaml`), followed by `helm dependency update`:
@@ -148,7 +148,7 @@ As a dependency of an umbrella chart (`Chart.yaml`), followed by `helm dependenc
 ```yaml
 dependencies:
   - name: ingress-nginx
-    version: 4.15.1-nginx-1.31.9
+    version: 4.15.1-nginx-1.31.10
     repository: oci://ghcr.io/rvvg/charts
 ```
 
@@ -160,7 +160,7 @@ spec:
   source:
     repoURL: ghcr.io/rvvg/charts
     chart: ingress-nginx
-    targetRevision: 4.15.1-nginx-1.31.9
+    targetRevision: 4.15.1-nginx-1.31.10
     helm:
       valuesObject: {}
 ```
@@ -188,7 +188,7 @@ spec:
   chart:
     spec:
       chart: ingress-nginx
-      version: 4.15.1-nginx-1.31.9
+      version: 4.15.1-nginx-1.31.10
       sourceRef:
         kind: HelmRepository
         name: ingress-nginx-ghcr
@@ -200,7 +200,7 @@ values; Helm only needs the new chart reference:
 
 ```console
 helm upgrade ingress-nginx oci://ghcr.io/rvvg/charts/ingress-nginx \
-  --version 4.15.1-nginx-1.31.9 --namespace ingress-nginx --reuse-values
+  --version 4.15.1-nginx-1.31.10 --namespace ingress-nginx --reuse-values
 ```
 
 With `--reuse-values`, image overrides from the previous release win over the chart defaults: remove any
@@ -217,9 +217,9 @@ controller:
   image:
     registry: ghcr.io/rvvg
     image: ingress-nginx/controller
-    tag: v1.15.1-nginx-1.31.9
-    digest: sha256:b60db0032ed3091859cb0dd7dda6dc05bcf4c100337e77ca80fddf755352e143
-    digestChroot: sha256:733d048401d20a2cff8d0f089c2616fe37b244076aedfda5baa41c9b459dede1
+    tag: v1.15.1-nginx-1.31.10
+    digest: sha256:43d642b527a9aa6a3f28fcbbf390a739ce27958f58ec485374fe06c490507e9d
+    digestChroot: sha256:0f1c27fafbeff46bbca2c896fc1bd32cf0526993960d901a00e98e22b8e988f6
 ```
 
 ```console
@@ -239,12 +239,12 @@ and every platform image has an SPDX SBOM attestation. Use cosign v3 or newer: t
 bundles, which cosign v2 does not find (`no signatures found`).
 
 ```console
-cosign verify ghcr.io/rvvg/ingress-nginx/controller:v1.15.1-nginx-1.31.9 \
+cosign verify ghcr.io/rvvg/ingress-nginx/controller:v1.15.1-nginx-1.31.10 \
   --certificate-identity-regexp '^https://github.com/rvvg/ingress-nginx/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 cosign verify-attestation --type spdxjson \
-  ghcr.io/rvvg/ingress-nginx/controller@sha256:ed806ebe787f56c5fa6e5f9e6950752a82633a5ba820c955ca1ed05c8926f49b \
+  ghcr.io/rvvg/ingress-nginx/controller@sha256:f13107fe75f1661f84401f1aac931df8e1e1cf39fbdb3124165e9b67b091da79 \
   --certificate-identity-regexp '^https://github.com/rvvg/ingress-nginx/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
