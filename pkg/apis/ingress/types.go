@@ -239,6 +239,9 @@ type Location struct {
 	Path string `json:"path"`
 	// PathType represents the type of path referred to by a HTTPIngressPath.
 	PathType *networking.PathType `json:"pathType"`
+	// ExactFromPrefix indicates an Exact location added by the controller for a Prefix path, so that the path without
+	// the trailing slash matches as well.
+	ExactFromPrefix bool `json:"exactFromPrefix,omitempty"`
 	// IsDefBackend indicates if service specified in the Ingress
 	// contains active endpoints or not. Returning true means the location
 	// uses the default backend.

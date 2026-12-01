@@ -347,6 +347,12 @@ func (l1 *Location) Equal(l2 *Location) bool {
 	if l1.Path != l2.Path {
 		return false
 	}
+	if (l1.PathType == nil) != (l2.PathType == nil) || (l1.PathType != nil && *l1.PathType != *l2.PathType) {
+		return false
+	}
+	if l1.ExactFromPrefix != l2.ExactFromPrefix {
+		return false
+	}
 	if l1.IsDefBackend != l2.IsDefBackend {
 		return false
 	}

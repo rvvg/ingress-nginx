@@ -289,3 +289,65 @@ func TestEquals(t *testing.T) {
 		t.Errorf("Expected true")
 	}
 }
+
+const backendSSLName = "backend.example.com"
+
+// proxy-ssl-name and proxy-ssl-server-name apply without proxy-ssl-secret (#6728).
+func TestProxySSLNameWithoutSecret(t *testing.T) {
+	ing := buildIngress()
+	fakeSecret := &mockSecret{}
+
+	ing.SetAnnotations(map[string]string{
+		parser.GetAnnotationWithPrefix("proxy-ssl-name"):        backendSSLName,
+		parser.GetAnnotationWithPrefix("proxy-ssl-server-name"): "on",
+	})
+	i, err := NewParser(fakeSecret).Parse(ing)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	u, ok := i.(*Config)
+	if !ok {
+		t.Fatalf("expected *Config but got %T", i)
+	}
+	if u.ProxySSLName != backendSSLName || u.ProxySSLServerName != "on" {
+		t.Errorf("expected proxy-ssl-name and proxy-ssl-server-name to be set, got %q and %q", u.ProxySSLName, u.ProxySSLServerName)
+	}
+	if u.CAFileName != "" || u.PemFileName != "" || u.Verify != "" {
+		t.Errorf("expected no certificate settings without proxy-ssl-secret, got %+v", u)
+	}
+
+	ing.SetAnnotations(map[string]string{
+		parser.GetAnnotationWithPrefix("proxy-ssl-name"): backendSSLName,
+	})
+	i, err = NewParser(fakeSecret).Parse(ing)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	u, ok = i.(*Config)
+	if !ok {
+		t.Fatalf("expected *Config but got %T", i)
+	}
+	if u.ProxySSLName != backendSSLName || u.ProxySSLServerName != "" {
+		t.Errorf("expected only proxy-ssl-name to be set, got %q and %q", u.ProxySSLName, u.ProxySSLServerName)
+	}
+
+	ing.SetAnnotations(map[string]string{
+		parser.GetAnnotationWithPrefix("proxy-ssl-verify"): "on",
+	})
+	if _, err := NewParser(fakeSecret).Parse(ing); !errors.IsMissingAnnotations(err) {
+		t.Errorf("expected a missing annotation error without proxy-ssl-secret, proxy-ssl-name and proxy-ssl-server-name, got %v", err)
+	}
+}
+
+// A change of proxy-ssl-name alone must be detected, or the configuration would not be updated.
+func TestEqualsProxySSLName(t *testing.T) {
+	cfg1 := &Config{ProxySSLName: "a.example.com"}
+	cfg2 := &Config{ProxySSLName: "b.example.com"}
+	if cfg1.Equal(cfg2) {
+		t.Errorf("expected configurations with different proxy-ssl-name to differ")
+	}
+	cfg2.ProxySSLName = cfg1.ProxySSLName
+	if !cfg1.Equal(cfg2) {
+		t.Errorf("expected configurations with the same proxy-ssl-name to be equal")
+	}
+}

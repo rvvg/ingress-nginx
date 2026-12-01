@@ -149,6 +149,30 @@ var _ = framework.DescribeAnnotation("proxy-ssl-*", func() {
 			Status(http.StatusOK)
 	})
 
+	ginkgo.It("should set proxy-ssl-name and proxy-ssl-server-name without proxy-ssl-secret", func() {
+		host := proxySSLHost
+		annotations := map[string]string{
+			"nginx.ingress.kubernetes.io/proxy-ssl-name":        "backend.example.com",
+			"nginx.ingress.kubernetes.io/proxy-ssl-server-name": "on",
+		}
+
+		ing := framework.NewSingleIngress(host, "/", host, f.Namespace, framework.EchoService, 80, annotations)
+		f.EnsureIngress(ing)
+
+		f.WaitForNginxServer(host,
+			func(server string) bool {
+				return strings.Contains(server, "proxy_ssl_name backend.example.com;") &&
+					strings.Contains(server, "proxy_ssl_server_name on;") &&
+					!strings.Contains(server, "proxy_ssl_certificate")
+			})
+
+		f.HTTPTestClient().
+			GET("/").
+			WithHeader("Host", host).
+			Expect().
+			Status(http.StatusOK)
+	})
+
 	ginkgo.It("proxy-ssl-location-only flag should change the nginx config server part", func() {
 		host := "proxyssl.com"
 

@@ -145,6 +145,9 @@ func (pssl1 *Config) Equal(pssl2 *Config) bool {
 	if pssl1.ProxySSLServerName != pssl2.ProxySSLServerName {
 		return false
 	}
+	if pssl1.ProxySSLName != pssl2.ProxySSLName {
+		return false
+	}
 	return true
 }
 
@@ -191,7 +194,20 @@ func (p proxySSL) Parse(ing *networking.Ingress) (interface{}, error) {
 
 	proxysslsecret, err := parser.GetStringAnnotation(proxySSLSecretAnnotation, ing, p.annotationConfig.Annotations)
 	if err != nil {
-		return &Config{}, err
+		if !ing_errors.IsMissingAnnotations(err) {
+			return &Config{}, err
+		}
+		// proxy-ssl-name and proxy-ssl-server-name set the name sent through SNI and verified in the certificate of
+		// the proxied HTTPS server, which is needed without a client certificate as well (#6728).
+		config.ProxySSLName = p.parseProxySSLName(ing)
+		config.ProxySSLServerName, err = parser.GetStringAnnotation(proxySSLServerNameAnnotation, ing, p.annotationConfig.Annotations)
+		if err != nil || !proxySSLOnOffRegex.MatchString(config.ProxySSLServerName) {
+			config.ProxySSLServerName = ""
+		}
+		if config.ProxySSLName == "" && config.ProxySSLServerName == "" {
+			return &Config{}, ing_errors.ErrMissingAnnotations
+		}
+		return config, nil
 	}
 
 	ns, _, err := k8s.ParseNameNS(proxysslsecret)
@@ -230,13 +246,7 @@ func (p proxySSL) Parse(ing *networking.Ingress) (interface{}, error) {
 		config.Protocols = sortProtocols(config.Protocols)
 	}
 
-	config.ProxySSLName, err = parser.GetStringAnnotation(proxySSLNameAnnotation, ing, p.annotationConfig.Annotations)
-	if err != nil {
-		if ing_errors.IsValidationError(err) {
-			klog.Warningf("invalid value passed to proxy-ssl-name, defaulting to empty")
-		}
-		config.ProxySSLName = ""
-	}
+	config.ProxySSLName = p.parseProxySSLName(ing)
 
 	config.Verify, err = parser.GetStringAnnotation(proxySSLVerifyAnnotation, ing, p.annotationConfig.Annotations)
 	if err != nil || !proxySSLOnOffRegex.MatchString(config.Verify) {
@@ -254,6 +264,17 @@ func (p proxySSL) Parse(ing *networking.Ingress) (interface{}, error) {
 	}
 
 	return config, nil
+}
+
+func (p proxySSL) parseProxySSLName(ing *networking.Ingress) string {
+	name, err := parser.GetStringAnnotation(proxySSLNameAnnotation, ing, p.annotationConfig.Annotations)
+	if err != nil {
+		if ing_errors.IsValidationError(err) {
+			klog.Warningf("invalid value passed to proxy-ssl-name, defaulting to empty")
+		}
+		return ""
+	}
+	return name
 }
 
 func (p proxySSL) GetDocumentation() parser.AnnotationFields {

@@ -164,6 +164,10 @@ In some scenarios the exposed URL in the backend service differs from the specif
 Set the annotation `nginx.ingress.kubernetes.io/rewrite-target` to the path expected by the service.
 
 If the Application Root is exposed in a different path and needs to be redirected, set the annotation `nginx.ingress.kubernetes.io/app-root` to redirect requests for `/`.
+When the location redirects HTTP to HTTPS (`force-ssl-redirect`, or `ssl-redirect` with a TLS certificate for every
+name of the server), a plain HTTP request gets the app-root redirect to `https://` directly instead of redirecting to
+HTTP first. HTTPS requests keep their scheme and port. With `use-forwarded-headers`, the redirect keeps the scheme and
+host of the request.
 
 !!! example
     Please check the [rewrite](../../examples/rewrite/README.md) example.
@@ -312,6 +316,9 @@ It is possible to authenticate to a proxied HTTPS backend with certificate using
   Enables the specified [protocols](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_ssl_protocols) for requests to a proxied HTTPS server.
 * `nginx.ingress.kubernetes.io/proxy-ssl-server-name`:
   Enables passing of the server name through TLS Server Name Indication extension (SNI, RFC 6066) when establishing a connection with the proxied HTTPS server.
+
+`proxy-ssl-name` and `proxy-ssl-server-name` also work without `proxy-ssl-secret`, for example to send a specific SNI
+name to an HTTPS backend that needs no client certificate. The other annotations require `proxy-ssl-secret`.
 
 ### Configuration snippet
 

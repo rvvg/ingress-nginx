@@ -27,6 +27,11 @@ import (
 	"k8s.io/ingress-nginx/test/e2e/framework"
 )
 
+const (
+	useRegexAnnotation = "nginx.ingress.kubernetes.io/use-regex"
+	enabled            = "true"
+)
+
 var _ = framework.IngressNginxDescribe("[Ingress] [PathType] exact", func() {
 	f := framework.NewDefaultFramework("exact")
 
@@ -112,5 +117,48 @@ var _ = framework.IngressNginxDescribe("[Ingress] [PathType] exact", func() {
 		assert.Contains(ginkgo.GinkgoT(), body, "pathtype=prefix")
 		assert.NotContains(ginkgo.GinkgoT(), body, "pathtype=exact")
 		assert.NotContains(ginkgo.GinkgoT(), body, "duplicated=true")
+	})
+
+	ginkgo.It("should keep an exact location exact when another Ingress of the host uses regex", func() {
+		disableSnippet := f.AllowSnippetConfiguration()
+		defer disableSnippet()
+
+		host := "exact-regex.path"
+
+		annotations := map[string]string{
+			"nginx.ingress.kubernetes.io/configuration-snippet": `more_set_input_headers "pathType: exact";`,
+		}
+
+		exactPathType := networking.PathTypeExact
+		ing := framework.NewSingleIngress("exact", "/exact", host, f.Namespace, framework.EchoService, 80, annotations)
+		ing.Spec.Rules[0].IngressRuleValue.HTTP.Paths[0].PathType = &exactPathType
+		f.EnsureIngress(ing)
+
+		implementationSpecific := networking.PathTypeImplementationSpecific
+		ing = framework.NewSingleIngress("regex", "/regex/.+", host, f.Namespace, framework.EchoService, 80,
+			map[string]string{useRegexAnnotation: enabled})
+		ing.Spec.Rules[0].IngressRuleValue.HTTP.Paths[0].PathType = &implementationSpecific
+		f.EnsureIngress(ing)
+
+		f.WaitForNginxServer(host,
+			func(server string) bool {
+				return strings.Contains(server, `location ~* "^/exact$"`) &&
+					strings.Contains(server, `location ~* "^/regex/.+"`)
+			})
+
+		body := f.HTTPTestClient().
+			GET("/exact").
+			WithHeader("Host", host).
+			Expect().
+			Status(http.StatusOK).
+			Body().
+			Raw()
+		assert.Contains(ginkgo.GinkgoT(), body, "pathtype=exact")
+
+		f.HTTPTestClient().
+			GET("/exact/suffix").
+			WithHeader("Host", host).
+			Expect().
+			Status(http.StatusNotFound)
 	})
 })

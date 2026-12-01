@@ -331,6 +331,30 @@ func TestBuildLocation(t *testing.T) {
 	}
 }
 
+// An Exact path stays exact when the locations of the server are regexes (#10618).
+func TestBuildLocationExact(t *testing.T) {
+	exact := networking.PathTypeExact
+	loc := &ingress.Location{Path: "/admin/", PathType: &exact}
+
+	if got := buildLocation(loc, false); got != `= "/admin/"` {
+		t.Errorf("buildLocation(Exact) = %v, expected = \"/admin/\"", got)
+	}
+	if got := buildLocation(loc, true); got != `~* "^/admin/$"` {
+		t.Errorf("buildLocation(Exact, enforceRegex) = %v, expected ~* \"^/admin/$\"", got)
+	}
+
+	loc.ExactFromPrefix = true
+	if got := buildLocation(loc, true); got != `~* "^/admin/"` {
+		t.Errorf("buildLocation(Exact from Prefix, enforceRegex) = %v, expected ~* \"^/admin/\"", got)
+	}
+
+	loc.ExactFromPrefix = false
+	loc.PathType = &pathPrefix
+	if got := buildLocation(loc, true); got != `~* "^/admin/"` {
+		t.Errorf("buildLocation(Prefix, enforceRegex) = %v, expected ~* \"^/admin/\"", got)
+	}
+}
+
 func TestBuildProxyPass(t *testing.T) {
 	for k, tc := range tmplFuncTestcases {
 		loc := &ingress.Location{
@@ -2150,5 +2174,123 @@ func TestCleanConf(t *testing.T) {
 			t.Error("failed to get diff for cleanConf", err)
 		}
 		t.Errorf("cleanConf result don't match with expected: %s", diff)
+	}
+}
+
+// The maps used by the app-root redirect are rendered at the http level, with the PROXY protocol port when enabled.
+func TestTemplateRendersAppRootRedirectMaps(t *testing.T) {
+	for _, proxyProtocol := range []bool{false, true} {
+		dat := mustReadTemplateConfig(t)
+		dat.Cfg.UseProxyProtocol = proxyProtocol
+		dat.ListenPorts.HTTPS = 443
+
+		ngxTpl, err := NewTemplate(nginx.TemplatePath)
+		if err != nil {
+			t.Fatalf("invalid NGINX template: %v", err)
+		}
+		rt, err := ngxTpl.Write(&dat)
+		if err != nil {
+			t.Fatalf("invalid NGINX template: %v", err)
+		}
+		out := string(rt)
+
+		source := "map $scheme $redirect_access_scheme {"
+		if proxyProtocol {
+			source = "map $proxy_protocol_server_port $redirect_access_scheme {"
+		}
+		for _, want := range []string{
+			source,
+			"map $redirect_access_scheme $app_root_redirect_base {",
+			"https://$host;",
+			"map $redirect_access_scheme $app_root_redirect_base_port {",
+			"https://$host:443;",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("proxy protocol %v: expected %q in the rendered configuration", proxyProtocol, want)
+			}
+		}
+		if hasPort443 := strings.Contains(out, "443     https;"); hasPort443 != proxyProtocol {
+			t.Errorf("proxy protocol %v: PROXY protocol port 443 entry rendered = %v", proxyProtocol, hasPort443)
+		}
+	}
+}
+
+// The app-root redirect goes to HTTPS directly when the location redirects HTTP to HTTPS (#6340).
+func TestBuildAppRootRedirect(t *testing.T) {
+	const (
+		appRootHTTP  = "$scheme://$http_host/app"
+		appRootHTTPS = "$app_root_redirect_base/app"
+	)
+
+	cert := &ingress.SSLCert{CN: []string{"example.com", "www.example.com"}}
+	all := config.TemplateConfig{ListenPorts: &config.ListenPorts{HTTPS: 443}, Cfg: config.NewDefault()}
+
+	tests := map[string]struct {
+		server   ingress.Server
+		location ingress.Location
+		cfg      func(*config.TemplateConfig)
+		expected string
+	}{
+		"without ssl-redirect": {
+			server:   ingress.Server{Hostname: "example.com", SSLCert: cert},
+			location: ingress.Location{Path: "/"},
+			expected: appRootHTTP,
+		},
+		"ssl-redirect without certificate": {
+			server:   ingress.Server{Hostname: "example.com"},
+			location: ingress.Location{Path: "/", Rewrite: rewrite.Config{SSLRedirect: true}},
+			expected: appRootHTTP,
+		},
+		"ssl-redirect with certificate": {
+			server:   ingress.Server{Hostname: "example.com", SSLCert: cert},
+			location: ingress.Location{Path: "/", Rewrite: rewrite.Config{SSLRedirect: true}},
+			expected: appRootHTTPS,
+		},
+		"force-ssl-redirect without certificate": {
+			server:   ingress.Server{Hostname: "example.com"},
+			location: ingress.Location{Path: "/", Rewrite: rewrite.Config{ForceSSLRedirect: true}},
+			expected: appRootHTTPS,
+		},
+		"location in no-tls-redirect-locations": {
+			server:   ingress.Server{Hostname: "example.com", SSLCert: cert},
+			location: ingress.Location{Path: "/", Rewrite: rewrite.Config{ForceSSLRedirect: true}},
+			cfg:      func(c *config.TemplateConfig) { c.Cfg.NoTLSRedirectLocations = "/" },
+			expected: appRootHTTP,
+		},
+		"alias not covered by the certificate": {
+			server:   ingress.Server{Hostname: "example.com", Aliases: []string{"other.example.org"}, SSLCert: cert},
+			location: ingress.Location{Path: "/", Rewrite: rewrite.Config{SSLRedirect: true}},
+			expected: appRootHTTP,
+		},
+		"alias covered by the certificate": {
+			server:   ingress.Server{Hostname: "example.com", Aliases: []string{"www.example.com"}, SSLCert: cert},
+			location: ingress.Location{Path: "/", Rewrite: rewrite.Config{SSLRedirect: true}},
+			expected: appRootHTTPS,
+		},
+		"use-port-in-redirects": {
+			server:   ingress.Server{Hostname: "example.com", SSLCert: cert},
+			location: ingress.Location{Path: "/", UsePortInRedirects: true, Rewrite: rewrite.Config{SSLRedirect: true}},
+			expected: "$app_root_redirect_base_port/app",
+		},
+		"use-forwarded-headers": {
+			server:   ingress.Server{Hostname: "example.com", SSLCert: cert},
+			location: ingress.Location{Path: "/", Rewrite: rewrite.Config{ForceSSLRedirect: true}},
+			cfg:      func(c *config.TemplateConfig) { c.Cfg.UseForwardedHeaders = true },
+			expected: appRootHTTP,
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			a := all
+			a.Cfg = config.NewDefault()
+			if tc.cfg != nil {
+				tc.cfg(&a)
+			}
+			tc.location.Rewrite.AppRoot = "/app"
+			if got := buildAppRootRedirect(&tc.server, &tc.location, a); got != tc.expected {
+				t.Errorf("buildAppRootRedirect() = %q, expected %q", got, tc.expected)
+			}
+		})
 	}
 }

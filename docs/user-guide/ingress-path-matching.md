@@ -127,6 +127,9 @@ The following request URI's would match the corresponding location blocks:
 **IMPORTANT NOTES**:
 
 - If the `use-regex` OR `rewrite-target` annotation is used on any Ingress for a given host, then the case insensitive regular expression [location modifier](https://nginx.org/en/docs/http/ngx_http_core_module.html#location) will be enforced on ALL paths for a given host regardless of what Ingress they are defined on.
+  A path with `pathType: Exact` becomes an anchored, case-insensitive regular expression (`~* "^/path$"`): it matches
+  the whole path, and regular expression characters in it keep their meaning. Other paths, including the exact match
+  that the controller adds for a `Prefix` path, match as a prefix.
 
 ## Warning
 

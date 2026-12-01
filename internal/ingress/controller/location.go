@@ -80,6 +80,7 @@ func updateServerLocations(locations []*ingress.Location) []*ingress.Location {
 		// add exact location
 		exactLocation := &el
 		exactLocation.PathType = &pathTypeExact
+		exactLocation.ExactFromPrefix = true
 
 		newLocations = append(newLocations, exactLocation)
 	}
