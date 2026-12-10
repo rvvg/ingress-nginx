@@ -1,12 +1,12 @@
-# ingress-nginx with NGINX 1.31.10
+# ingress-nginx with NGINX 1.31.11
 
 This repository is a maintained build of [kubernetes/ingress-nginx](https://github.com/kubernetes/ingress-nginx)
 `controller-v1.15.1` / chart `4.15.1`. The upstream project is retired and archived (see [below](#retiring)).
 This repository is not affiliated with the Kubernetes project. It stays a drop-in replacement for `controller-v1.15.1`.
 
 The controller code differs from upstream only by the bug fixes listed in [Behavior changes](#behavior-changes).
-The NGINX base image is updated to NGINX 1.31.10 (mainline) with the patch set and Lua modules from
-[OpenResty v1.31.9.1](https://github.com/openresty/openresty/tree/v1.31.9.1). As in upstream, the build tracks the
+The NGINX base image is updated to NGINX 1.31.11 (mainline) with the patch set and Lua modules from
+[OpenResty](https://github.com/openresty/openresty) 1.31.11.1 (see [NGINX patches](#nginx-patches)). As in upstream, the build tracks the
 NGINX mainline version that OpenResty is based on: upstream used 1.21.6, 1.25.x and 1.27.1, all of which were mainline.
 
 ## Versions
@@ -31,9 +31,9 @@ kind e2e suite (regular and chroot) and the chart tests pass on every version in
 | Controller image tag      | v1.15.1          | v1.15.2-nginx-1.31.10    |
 | Helm chart version        | 4.15.1           | 4.15.2-nginx-1.31.10     |
 | Go                        | 1.26.1           | 1.26.11               |
-| NGINX base image tag      | v2.2.8           | v2.3.3                |
-| NGINX                     | 1.27.1           | 1.31.10               |
-| OpenResty patch set       | 1.27.1.2         | 1.31.9.1              |
+| NGINX base image tag      | v2.2.8           | v2.3.4                |
+| NGINX                     | 1.27.1           | 1.31.11               |
+| OpenResty patch set       | 1.27.1.2         | 1.31.11.1             |
 | lua-nginx-module          | v0.10.28         | v0.10.32rc8           |
 | stream-lua-nginx-module   | v0.0.16          | v0.0.20rc4            |
 | lua-resty-core            | v0.1.31          | v0.1.35rc3            |
@@ -48,7 +48,7 @@ kind e2e suite (regular and chroot) and the chart tests pass on every version in
 | Alpine / OpenSSL          | 3.23.3 / 3.5.x   | 3.23.7 / 3.5.9        |
 | Kubernetes (e2e-tested)   | 1.31–1.35        | 1.31–1.37             |
 
-Module versions are taken from OpenResty v1.31.9.1 (`util/mirror-tarballs`). OpenResty publishes the Lua modules for this
+Module versions are taken from OpenResty v1.31.9.1 (`util/mirror-tarballs`), unchanged in 1.31.11.1. OpenResty publishes the Lua modules for this
 release line only as `rc` tags. All other modules (ModSecurity, OWASP CRS, geoip2, brotli, OpenTelemetry, mimalloc, ...)
 are unchanged from upstream. The full list is in [`images/nginx/rootfs/build.sh`](images/nginx/rootfs/build.sh).
 
@@ -56,9 +56,11 @@ are unchanged from upstream. The full list is in [`images/nginx/rootfs/build.sh`
 
 [`images/nginx/rootfs/patches/`](images/nginx/rootfs/patches) contains:
 
-- `00_drop-alias-root.patch`: the upstream ingress-nginx patch that removes the `root` and `alias` directives, regenerated for 1.31.8 (applies to 1.31.10 unchanged).
-- `01`–`37`: OpenResty `patches/nginx/1.31.9` from v1.31.9.1, applied in the same order as OpenResty applies them.
-  OpenResty v1.31.9.1 is based on NGINX 1.31.9; its patches apply to 1.31.10 unchanged.
+- `00_drop-alias-root.patch`: the upstream ingress-nginx patch that removes the `root` and `alias` directives, regenerated for 1.31.8 (applies to 1.31.11 unchanged).
+- `01`–`37`: OpenResty `patches/nginx/1.31.11`, applied in the same order as OpenResty applies them. NGINX 1.31.11 fixes
+  several CVEs, so it was taken before OpenResty tagged v1.31.11.1: the patches come from OpenResty master
+  ([`dcf5fb3`](https://github.com/openresty/openresty/commit/dcf5fb3ba), "update openresty to 1.31.11.1"). Their content
+  is identical to the v1.31.9.1 patches; only the line offsets differ.
 
 The following OpenResty patches are not applied:
 
@@ -67,7 +69,7 @@ The following OpenResty patches are not applied:
 | `server_header`, `builtin_error_page_footer`                    | OpenResty branding; also not applied by upstream ingress-nginx |
 | `no_pool`                                                       | Debug-only build option                                      |
 | `hash_overflow`, `setting_args_invalidates_uri`                 | OpenResty applies them only to older NGINX versions          |
-| `initialize_quic_transport_id_variable`, `resolver_hosts`       | Present in the patch directory but not applied by OpenResty v1.31.9.1 |
+| `initialize_quic_transport_id_variable`, `resolver_hosts`       | Present in the patch directory but not applied by OpenResty   |
 
 The following upstream ingress-nginx patches were dropped because NGINX now includes the fix or feature:
 `CVE-2025-23419` (fixed in NGINX) and `stream_proxy_protocol_v2` (PROXY protocol v2 in the stream module is native since NGINX 1.31.4).
@@ -184,7 +186,7 @@ Ingress status ([`internal/ingress/status/status.go`](internal/ingress/status/st
 
   Without Helm, add `--update-status-on-shutdown=false` to the controller arguments for steps 1 and 2 the same way.
 
-NGINX 1.27.1 → 1.31.10 changes that can affect traffic (full list: [CHANGES](https://nginx.org/en/CHANGES)):
+NGINX 1.27.1 → 1.31.11 changes that can affect traffic (full list: [CHANGES](https://nginx.org/en/CHANGES)):
 
 - 1.27.3: TLSv1 and TLSv1.1 are disabled by default. ingress-nginx sets `ssl_protocols` explicitly.
 - 1.29.4: Host/port validation in the request line, `Host` and `:authority` follows RFC 3986. A bare LF in chunked bodies is an error.
@@ -200,6 +202,12 @@ NGINX 1.27.1 → 1.31.10 changes that can affect traffic (full list: [CHANGES](h
   Chunked request bodies with excessive framing (chunk sizes, extensions, trailers) are rejected as a flood.
 - 1.31.10: Security fix for `ssl_early_data` (CVE-2026-132779; the `ssl-early-data` option is off by default) and a fix
   for CPU hogging with SSL connections to backends (`backend-protocol: HTTPS` / `GRPCS`).
+- 1.31.11: Security fixes: a crash with TLSv1.3 when a connection goes to keepalive with a pending write
+  (CVE-2026-141128), use-after-free when a subrequest (for example `auth-url`) is created while the request body is
+  discarded (CVE-2026-137663), a buffer overflow with `enable-underscores-in-headers` when proxying to FastCGI
+  (CVE-2026-141132), memory disclosure through `$document_root` (CVE-2026-141133), use-after-free with HTTP/3 and OCSP
+  (CVE-2026-141135) and in the mp4 module, which is not built (CVE-2026-141138). Also fixes in HTTP/2 flow control, the
+  resolver and HTTP/3.
 
 ## Artifacts
 
@@ -366,10 +374,10 @@ Locally (Docker, single architecture):
 
 ```console
 # NGINX base image
-docker build --platform linux/amd64 -t <registry>/nginx:v2.3.3 images/nginx/rootfs
+docker build --platform linux/amd64 -t <registry>/nginx:v2.3.4 images/nginx/rootfs
 
 # Controller on top of it
-make build image image-chroot ARCH=amd64 TAG=<tag> REGISTRY=<registry> BASE_IMAGE=<registry>/nginx:v2.3.3
+make build image image-chroot ARCH=amd64 TAG=<tag> REGISTRY=<registry> BASE_IMAGE=<registry>/nginx:v2.3.4
 ```
 
 CI:
